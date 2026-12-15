@@ -1,0 +1,66 @@
+{
+  "soccer": {
+    "injuryK": 0.25,
+    "injuryRamp": 15,
+    "p1": {
+      "share": 0.432
+    },
+    "corners": {
+      "homeF": 1.12,
+      "awayF": 0.88,
+      "prior": 16,
+      "disp": 1.35
+    },
+    "cards": {
+      "homeF": 0.929,
+      "awayF": 1.071,
+      "prior": 32,
+      "disp": 1
+    }
+  },
+  "basketball": {
+    "injuryPts": 25,
+    "injuryRamp": 60,
+    "restPts": 1,
+    "sdTeam": 11.8,
+    "h1": {
+      "marginShare": 0.604,
+      "totalShare": 0.501,
+      "sdMargin": 11.1,
+      "sdTotal": 12.3
+    },
+    "q1": {
+      "marginShare": 0.324,
+      "totalShare": 0.253,
+      "sdMargin": 8.3,
+      "sdTotal": 8.3
+    },
+    "propDisp": 1
+  },
+  "football": {
+    "injuryPts": 4,
+    "injuryRamp": 0,
+    "sdTeam": 9.3,
+    "h1": {
+      "marginShare": 0.517,
+      "totalShare": 0.496,
+      "sdMargin": 9.6,
+      "sdTotal": 9.2
+    },
+    "q1": {
+      "marginShare": 0.194,
+      "totalShare": 0.194,
+      "sdMargin": 6.1,
+      "sdTotal": 6
+    }
+  },
+  "hockey": {
+    "injuryK": 0,
+    "injuryRamp": 0,
+    "goalieK": 0.5,
+    "restK": 0.04,
+    "p1": {
+      "share": 0.284
+    }
+  }
+}

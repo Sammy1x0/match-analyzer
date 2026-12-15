@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0f1c">
+<title>Match Analyzer</title>
+<style>
+  :root {
+    --bg: #0a0f1c; --card: #121a2c; --card2: #18223a; --line: #243150; --text: #e8ecf5; --dim: #8e99b3;
+    --home: #3ddc97; --away: #6ea8fe; --draw: #7d879e; --good: #3ddc97; --bad: #ff6b6b; --warn: #ffc857;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 26px; margin: 0 0 2px; letter-spacing: -0.02em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); margin: 0 0 12px; font-weight: 600; }
+  .sub { color: var(--dim); margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 5px; }
+  select, input[type=text], input[type=number] { width: 100%; background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; font: inherit; font-size: 16px; }
+  select:focus, input:focus, button:focus-visible, summary:focus-visible { outline: 2px solid var(--away); outline-offset: 1px; }
+  .controls { display: grid; grid-template-columns: 1.2fr 1fr 1fr auto; gap: 12px; align-items: end; }
+  button.go { background: var(--home); color: #062014; border: 0; border-radius: 9px; padding: 11px 22px; font: inherit; font-weight: 700; cursor: pointer; }
+  button.go:disabled { opacity: 0.5; cursor: default; }
+  .check { display: flex; align-items: center; gap: 7px; color: var(--dim); font-size: 13px; margin-top: 12px; }
+  .check input { accent-color: var(--home); width: 18px; height: 18px; }
+  .fixtures { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 8px; margin-top: 14px; -webkit-overflow-scrolling: touch; }
+  .fx { flex: 0 0 auto; background: var(--card2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px; text-align: left; }
+  .fx:hover { border-color: var(--away); }
+  .fx small { display: block; color: var(--dim); font-size: 11px; }
+  .muted { color: var(--dim); } .err { color: var(--bad); }
+
+  .head { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: center; }
+  .team { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .team.r { flex-direction: row-reverse; text-align: right; }
+  .team img { width: 54px; height: 54px; object-fit: contain; flex: 0 0 auto; }
+  .team .nm { font-size: 19px; font-weight: 700; line-height: 1.2; } .team .rc { color: var(--dim); font-size: 13px; }
+  .xscore { text-align: center; }
+  .xscore .n { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+  .xscore .l { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
+  .pbar { display: flex; height: 34px; border-radius: 9px; overflow: hidden; margin: 18px 0 6px; font-weight: 700; font-size: 13px; color: #06121f; }
+  .pbar div { display: flex; align-items: center; justify-content: center; min-width: 34px; }
+  .pbar .h { background: var(--home); } .pbar .d { background: var(--draw); color: #fff; } .pbar .a { background: var(--away); }
+  .plegend { display: flex; justify-content: space-between; font-size: 12px; color: var(--dim); }
+  .lean { margin-top: 14px; padding: 11px 14px; background: var(--card2); border-left: 3px solid var(--home); border-radius: 8px; font-weight: 600; }
+  ul.pts { margin: 0; padding-left: 18px; } ul.pts li { margin-bottom: 7px; }
+
+  .picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pk { display: flex; justify-content: space-between; gap: 10px; align-items: center; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font-size: 14px; }
+  .pk .pp { text-align: right; font-weight: 800; font-size: 17px; color: var(--home); white-space: nowrap; }
+  .pk .pp small { display: block; font-weight: 400; font-size: 10.5px; color: var(--dim); white-space: normal; max-width: 150px; line-height: 1.25; }
+
+  .pl { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .pl .pn { min-width: 0; } .pl small { display: block; color: var(--warn); font-size: 11.5px; }
+  .seg { display: flex; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { background: var(--card2); color: var(--dim); border: 0; padding: 6px 10px; font: inherit; font-size: 12.5px; cursor: pointer; min-width: 36px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on.s2 { background: var(--good); color: #062014; font-weight: 700; }
+  .seg button.on.s1 { background: var(--warn); color: #2a1e00; font-weight: 700; }
+  .seg button.on.s0 { background: var(--bad); color: #2b0606; font-weight: 700; }
+
+  details { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; background: var(--card); }
+  summary { cursor: pointer; padding: 11px 14px; font-weight: 700; list-style-position: inside; }
+  summary .muted { font-weight: 400; font-size: 12.5px; margin-left: 6px; }
+  details > .note { padding: 0 14px; margin: 0 0 8px; }
+  .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 8px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); font-weight: 600; }
+  td:first-child, th:first-child { text-align: left; }
+  tr.grp td { background: var(--card2); font-weight: 700; font-size: 13px; text-align: left; }
+  tr.grp .ln { display: inline; margin-left: 10px; font-weight: 400; }
+  tr.grp input { width: 78px; padding: 4px 7px; margin-left: 6px; display: inline-block; font-size: 14px; }
+  .fam { float: right; font-weight: 400; font-size: 11.5px; color: var(--dim); }
+  td input.odds { width: 78px; padding: 5px 7px; text-align: right; font-size: 14px; }
+  .props td input.odds { width: 62px; margin-top: 3px; }
+  .mini { display: inline-block; width: 60px; height: 6px; background: var(--line); border-radius: 3px; vertical-align: middle; margin-left: 8px; overflow: hidden; }
+  .mini i { display: block; height: 100%; background: var(--away); }
+  .edge.pos { color: var(--good); font-weight: 700; } .edge.neg { color: var(--bad); } .edge.flat { color: var(--dim); }
+  .tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; padding: 1px 6px; border-radius: 5px; background: var(--warn); color: #2a1e00; margin-left: 6px; white-space: nowrap; }
+  .tag.pick { background: var(--home); color: #062014; }
+  .track { margin-top: 10px; padding: 11px 14px; border: 1px solid var(--warn); border-radius: 8px; font-size: 13.5px; }
+  .cmp td:nth-child(2) { text-align: center; color: var(--dim); font-size: 13px; } .cmp td:first-child { text-align: left; } .cmp td { width: 33%; }
+  .cmp .win { color: var(--home); font-weight: 700; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .chips { display: flex; gap: 5px; margin-bottom: 10px; flex-wrap: wrap; }
+  .chip { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #06121f; }
+  .chip.W { background: var(--good); } .chip.D { background: var(--draw); color: #fff; } .chip.L { background: var(--bad); }
+  .games div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .note { font-size: 12.5px; color: var(--dim); }
+  .valuebox { margin-top: 12px; padding: 11px 14px; background: var(--card2); border-radius: 8px; font-size: 14px; }
+  @media (max-width: 760px) {
+    .wrap { padding: 16px 10px 50px; } .card { padding: 14px 12px; border-radius: 12px; }
+    .controls { grid-template-columns: 1fr 1fr; } .controls > div:first-child { grid-column: 1 / -1; } button.go { grid-column: 1 / -1; }
+    .two, .picks { grid-template-columns: 1fr; }
+    .team { flex-direction: column; text-align: center; gap: 4px; } .team.r { flex-direction: column; text-align: center; }
+    .team img { width: 40px; height: 40px; } .team .nm { font-size: 14px; } .team .rc { font-size: 11.5px; } .xscore .n { font-size: 22px; }
+    .hide-s { display: none; } th, td { padding: 7px 5px; font-size: 13.5px; } .fam { float: none; display: block; }
+    td input.odds { width: 66px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Match Analyzer</h1>
+  <p class="sub">Pick a match. The model rates both teams, adjusts for who is available, and gives a pick for every market. <span id="updated"></span></p>
+
+  <div class="card">
+    <div class="controls">
+      <div><label for="league">League</label><select id="league"></select></div>
+      <div><label for="home">Home team</label><select id="home"></select></div>
+      <div><label for="away">Away team</label><select id="away"></select></div>
+      <button class="go" id="go">Analyze</button>
+    </div>
+    <label class="check"><input type="checkbox" id="neutral"> Neutral venue (no home advantage)</label>
+    <div class="fixtures" id="fixtures"></div>
+  </div>
+
+  <div id="out"></div>
+</div>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

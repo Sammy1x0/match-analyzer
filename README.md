@@ -1,0 +1,26 @@
+# Match Analyzer
+
+A website that analyzes upcoming matches in soccer (ten leagues), NBA, NFL and NHL: win
+probabilities, expected score, a model pick for every market, and a comparison with
+bookmaker odds. It adjusts for injuries, announced line-ups, goalies, quarterbacks and rest.
+
+It is an analysis aid, not a source of guaranteed picks. The backtest in this repository
+shows how the model has done against bookmaker lines this season; read it before trusting
+any edge the site shows.
+
+## How it works
+
+- `model.js` - the probability models (runs in the browser and in Node).
+- `lib.js` - data access and player-availability maths.
+- `build-data.js` - builds `public/data/*.json`. A scheduled GitHub Action runs it every
+  four hours and publishes `public/` to GitHub Pages.
+- `public/` - the site. It makes one live request per match for odds, injuries and line-ups.
+- `tune.js`, `tune-extras.js` - fit the model's settings on last season's games.
+- `backtest.js` - replays this season and scores the model against what happened.
+
+## Run locally
+
+    node build-data.js
+    node server.js        # then open http://localhost:4173
+
+Data comes from ESPN's public feeds, which are unofficial and can change without notice.

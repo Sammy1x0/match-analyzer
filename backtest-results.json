@@ -1,0 +1,950 @@
+[
+  {
+    "key": "eng.1",
+    "name": "Premier League",
+    "n": 90,
+    "withPlayers": 90,
+    "mk": {
+      "n": 90,
+      "modelHit": 41,
+      "baseHit": 42,
+      "mktHit": 43,
+      "modelLL": 93.83275134054487,
+      "baseLL": 93.93436499427852,
+      "mktLL": 93.38610466387
+    },
+    "books": {
+      "result": {
+        "bets": 101,
+        "wins": 28,
+        "profit": 3.8166666666666647
+      },
+      "total": {
+        "bets": 54,
+        "wins": 33,
+        "profit": 11.46170105963518
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "booksBase": {
+      "result": {
+        "bets": 103,
+        "wins": 27,
+        "profit": -0.1333333333333333
+      },
+      "total": {
+        "bets": 54,
+        "wins": 33,
+        "profit": 11.46170105963518
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "families": {
+      "Match result": {
+        "n": 90,
+        "p": 43.09742519460501,
+        "hit": 41
+      },
+      "Draw no bet": {
+        "n": 64,
+        "p": 41.57650751800255,
+        "hit": 41
+      },
+      "Total goals": {
+        "n": 90,
+        "p": 52.7964759811811,
+        "hit": 53
+      },
+      "Both teams to score": {
+        "n": 90,
+        "p": 51.068890980619294,
+        "hit": 46
+      },
+      "Correct score": {
+        "n": 90,
+        "p": 17.230229927916227,
+        "hit": 18
+      },
+      "Total goals odd / even": {
+        "n": 90,
+        "p": 46.4418741595592,
+        "hit": 56
+      },
+      "Team goals": {
+        "n": 180,
+        "p": 109.17627894954661,
+        "hit": 102
+      },
+      "1st half result": {
+        "n": 90,
+        "p": 38.780982629910724,
+        "hit": 33
+      },
+      "1st half goals": {
+        "n": 90,
+        "p": 58.22292138655027,
+        "hit": 59
+      },
+      "Total corners": {
+        "n": 90,
+        "p": 48.294224026147056,
+        "hit": 40
+      },
+      "Most corners": {
+        "n": 90,
+        "p": 51.37639871463241,
+        "hit": 50
+      },
+      "Team corners": {
+        "n": 180,
+        "p": 99.1921674263804,
+        "hit": 108
+      },
+      "Total bookings": {
+        "n": 90,
+        "p": 51.620761653192275,
+        "hit": 41
+      },
+      "Most bookings": {
+        "n": 90,
+        "p": 41.28702511118965,
+        "hit": 44
+      },
+      "Team bookings": {
+        "n": 180,
+        "p": 107.14444941588076,
+        "hit": 100
+      }
+    }
+  },
+  {
+    "key": "esp.1",
+    "name": "La Liga",
+    "n": 101,
+    "withPlayers": 101,
+    "mk": {
+      "n": 101,
+      "modelHit": 50,
+      "baseHit": 49,
+      "mktHit": 53,
+      "modelLL": 100.92390989922272,
+      "baseLL": 101.13435008174181,
+      "mktLL": 94.06332362956455
+    },
+    "books": {
+      "result": {
+        "bets": 119,
+        "wins": 15,
+        "profit": -39.55
+      },
+      "total": {
+        "bets": 48,
+        "wins": 24,
+        "profit": -1.9711712296103445
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "booksBase": {
+      "result": {
+        "bets": 114,
+        "wins": 13,
+        "profit": -44.599999999999994
+      },
+      "total": {
+        "bets": 49,
+        "wins": 25,
+        "profit": -1.137837896277011
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "families": {
+      "Match result": {
+        "n": 101,
+        "p": 50.56024384227332,
+        "hit": 50
+      },
+      "Draw no bet": {
+        "n": 73,
+        "p": 49.1484376052125,
+        "hit": 50
+      },
+      "Total goals": {
+        "n": 101,
+        "p": 58.47491812993338,
+        "hit": 57
+      },
+      "Both teams to score": {
+        "n": 101,
+        "p": 59.83651055638641,
+        "hit": 59
+      },
+      "Correct score": {
+        "n": 101,
+        "p": 22.22828584307213,
+        "hit": 23
+      },
+      "Total goals odd / even": {
+        "n": 101,
+        "p": 51.96251829266645,
+        "hit": 48
+      },
+      "Team goals": {
+        "n": 202,
+        "p": 120.90366093722184,
+        "hit": 125
+      },
+      "1st half result": {
+        "n": 101,
+        "p": 43.917677148138736,
+        "hit": 48
+      },
+      "1st half goals": {
+        "n": 101,
+        "p": 62.480003393027566,
+        "hit": 61
+      },
+      "Total corners": {
+        "n": 101,
+        "p": 54.376424518033396,
+        "hit": 56
+      },
+      "Most corners": {
+        "n": 101,
+        "p": 58.853960958557124,
+        "hit": 63
+      },
+      "Team corners": {
+        "n": 202,
+        "p": 110.62982551027108,
+        "hit": 108
+      },
+      "Total bookings": {
+        "n": 101,
+        "p": 54.31117616517366,
+        "hit": 49
+      },
+      "Most bookings": {
+        "n": 101,
+        "p": 47.1740860963241,
+        "hit": 38
+      },
+      "Team bookings": {
+        "n": 202,
+        "p": 118.69062713068388,
+        "hit": 116
+      }
+    }
+  },
+  {
+    "key": "ita.1",
+    "name": "Serie A",
+    "n": 90,
+    "withPlayers": 90,
+    "mk": {
+      "n": 90,
+      "modelHit": 51,
+      "baseHit": 51,
+      "mktHit": 55,
+      "modelLL": 85.14407900586738,
+      "baseLL": 85.3508683124382,
+      "mktLL": 84.41654553111037
+    },
+    "books": {
+      "result": {
+        "bets": 77,
+        "wins": 20,
+        "profit": 4.193360433604337
+      },
+      "total": {
+        "bets": 48,
+        "wins": 24,
+        "profit": -2.687982058229975
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "booksBase": {
+      "result": {
+        "bets": 75,
+        "wins": 19,
+        "profit": 3.4933604336043373
+      },
+      "total": {
+        "bets": 49,
+        "wins": 25,
+        "profit": -2.0428207679073944
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "families": {
+      "Match result": {
+        "n": 90,
+        "p": 46.2177741637547,
+        "hit": 51
+      },
+      "Draw no bet": {
+        "n": 73,
+        "p": 49.273853955523016,
+        "hit": 51
+      },
+      "Total goals": {
+        "n": 90,
+        "p": 52.72339735309534,
+        "hit": 48
+      },
+      "Both teams to score": {
+        "n": 90,
+        "p": 53.7498625111875,
+        "hit": 48
+      },
+      "Correct score": {
+        "n": 90,
+        "p": 20.629976815680156,
+        "hit": 21
+      },
+      "Total goals odd / even": {
+        "n": 90,
+        "p": 46.211656895966506,
+        "hit": 48
+      },
+      "Team goals": {
+        "n": 180,
+        "p": 107.68336967053361,
+        "hit": 103
+      },
+      "1st half result": {
+        "n": 90,
+        "p": 38.613144042344864,
+        "hit": 35
+      },
+      "1st half goals": {
+        "n": 90,
+        "p": 55.30752108628013,
+        "hit": 50
+      },
+      "Total corners": {
+        "n": 90,
+        "p": 48.250334254927516,
+        "hit": 38
+      },
+      "Most corners": {
+        "n": 90,
+        "p": 52.341427380143415,
+        "hit": 48
+      },
+      "Team corners": {
+        "n": 180,
+        "p": 99.20791056397495,
+        "hit": 80
+      },
+      "Total bookings": {
+        "n": 90,
+        "p": 52.515983474007825,
+        "hit": 53
+      },
+      "Most bookings": {
+        "n": 90,
+        "p": 39.64204491709868,
+        "hit": 42
+      },
+      "Team bookings": {
+        "n": 180,
+        "p": 98.9314067274308,
+        "hit": 106
+      }
+    }
+  },
+  {
+    "key": "ger.1",
+    "name": "Bundesliga",
+    "n": 63,
+    "withPlayers": 63,
+    "mk": {
+      "n": 58,
+      "modelHit": 29,
+      "baseHit": 27,
+      "mktHit": 26,
+      "modelLL": 59.531080184226205,
+      "baseLL": 59.58505464317395,
+      "mktLL": 57.132487511664586
+    },
+    "books": {
+      "result": {
+        "bets": 49,
+        "wins": 12,
+        "profit": 1.7500000000000009
+      },
+      "total": {
+        "bets": 33,
+        "wins": 15,
+        "profit": -2.794437616517705
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "booksBase": {
+      "result": {
+        "bets": 51,
+        "wins": 12,
+        "profit": -0.2499999999999991
+      },
+      "total": {
+        "bets": 32,
+        "wins": 15,
+        "profit": -1.7944376165177052
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "families": {
+      "Match result": {
+        "n": 63,
+        "p": 32.34602438641187,
+        "hit": 33
+      },
+      "Draw no bet": {
+        "n": 49,
+        "p": 31.960186811833132,
+        "hit": 33
+      },
+      "Total goals": {
+        "n": 63,
+        "p": 37.39527201922044,
+        "hit": 36
+      },
+      "Both teams to score": {
+        "n": 63,
+        "p": 41.53737071294057,
+        "hit": 39
+      },
+      "Correct score": {
+        "n": 63,
+        "p": 18.004350802579186,
+        "hit": 22
+      },
+      "Total goals odd / even": {
+        "n": 63,
+        "p": 32.21868236591588,
+        "hit": 33
+      },
+      "Team goals": {
+        "n": 126,
+        "p": 73.73195334952489,
+        "hit": 79
+      },
+      "1st half result": {
+        "n": 63,
+        "p": 26.473155925412183,
+        "hit": 18
+      },
+      "1st half goals": {
+        "n": 63,
+        "p": 35.861058447677536,
+        "hit": 32
+      },
+      "Total corners": {
+        "n": 63,
+        "p": 33.671645612164426,
+        "hit": 39
+      },
+      "Most corners": {
+        "n": 63,
+        "p": 36.78348481623137,
+        "hit": 33
+      },
+      "Team corners": {
+        "n": 126,
+        "p": 69.09953091091342,
+        "hit": 71
+      },
+      "Total bookings": {
+        "n": 63,
+        "p": 33.93378875236432,
+        "hit": 35
+      },
+      "Most bookings": {
+        "n": 63,
+        "p": 27.891538541416903,
+        "hit": 23
+      },
+      "Team bookings": {
+        "n": 126,
+        "p": 70.09788666318354,
+        "hit": 79
+      }
+    }
+  },
+  {
+    "key": "fra.1",
+    "name": "Ligue 1",
+    "n": 72,
+    "withPlayers": 72,
+    "mk": {
+      "n": 72,
+      "modelHit": 39,
+      "baseHit": 39,
+      "mktHit": 38,
+      "modelLL": 73.49490259271194,
+      "baseLL": 73.25864786554213,
+      "mktLL": 69.05921866288105
+    },
+    "books": {
+      "result": {
+        "bets": 72,
+        "wins": 21,
+        "profit": -3.399999999999999
+      },
+      "total": {
+        "bets": 38,
+        "wins": 17,
+        "profit": -5.934234466885054
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "booksBase": {
+      "result": {
+        "bets": 70,
+        "wins": 18,
+        "profit": -9.999999999999998
+      },
+      "total": {
+        "bets": 38,
+        "wins": 17,
+        "profit": -5.934234466885054
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "families": {
+      "Match result": {
+        "n": 72,
+        "p": 34.37730806066909,
+        "hit": 39
+      },
+      "Draw no bet": {
+        "n": 60,
+        "p": 37.52832473756168,
+        "hit": 39
+      },
+      "Total goals": {
+        "n": 72,
+        "p": 42.93664316574544,
+        "hit": 32
+      },
+      "Both teams to score": {
+        "n": 72,
+        "p": 42.712464575452614,
+        "hit": 41
+      },
+      "Correct score": {
+        "n": 72,
+        "p": 15.941401129832173,
+        "hit": 15
+      },
+      "Total goals odd / even": {
+        "n": 72,
+        "p": 37.04375683012762,
+        "hit": 39
+      },
+      "Team goals": {
+        "n": 144,
+        "p": 85.26924932576154,
+        "hit": 84
+      },
+      "1st half result": {
+        "n": 72,
+        "p": 30.295091094918856,
+        "hit": 26
+      },
+      "1st half goals": {
+        "n": 72,
+        "p": 44.9314710190584,
+        "hit": 45
+      },
+      "Total corners": {
+        "n": 72,
+        "p": 38.75260698905224,
+        "hit": 39
+      },
+      "Most corners": {
+        "n": 72,
+        "p": 41.31873752390923,
+        "hit": 45
+      },
+      "Team corners": {
+        "n": 144,
+        "p": 79.79687446409669,
+        "hit": 81
+      },
+      "Total bookings": {
+        "n": 72,
+        "p": 38.66673414649972,
+        "hit": 37
+      },
+      "Most bookings": {
+        "n": 72,
+        "p": 31.806275862413475,
+        "hit": 39
+      },
+      "Team bookings": {
+        "n": 144,
+        "p": 79.82818241582474,
+        "hit": 75
+      }
+    }
+  },
+  {
+    "key": "nba",
+    "name": "NBA",
+    "n": 285,
+    "withPlayers": 285,
+    "mk": {
+      "n": 285,
+      "modelHit": 181,
+      "baseHit": 184,
+      "mktHit": 186,
+      "modelLL": 181.35963276980837,
+      "baseLL": 181.4831084676274,
+      "mktLL": 175.0066666324711
+    },
+    "books": {
+      "result": {
+        "bets": 177,
+        "wins": 75,
+        "profit": -3.1356074193279815
+      },
+      "total": {
+        "bets": 179,
+        "wins": 72,
+        "profit": -41.53686878127361
+      },
+      "spread": {
+        "bets": 172,
+        "wins": 89,
+        "profit": -2.297686454465305
+      }
+    },
+    "booksBase": {
+      "result": {
+        "bets": 184,
+        "wins": 78,
+        "profit": 0.13188286051569342
+      },
+      "total": {
+        "bets": 179,
+        "wins": 72,
+        "profit": -41.53686878127361
+      },
+      "spread": {
+        "bets": 178,
+        "wins": 91,
+        "profit": -4.478444889167564
+      }
+    },
+    "families": {
+      "Moneyline": {
+        "n": 285,
+        "p": 191.24610167718765,
+        "hit": 181
+      },
+      "Point spread": {
+        "n": 285,
+        "p": 164.6187669593907,
+        "hit": 147
+      },
+      "Total points": {
+        "n": 285,
+        "p": 164.09719715342717,
+        "hit": 119
+      },
+      "Team total points": {
+        "n": 570,
+        "p": 289.8107603336096,
+        "hit": 293
+      },
+      "1st half winner (tie = no bet)": {
+        "n": 271,
+        "p": 169.22814408215285,
+        "hit": 154
+      },
+      "1st half spread": {
+        "n": 285,
+        "p": 145.0357071049683,
+        "hit": 136
+      },
+      "1st half total": {
+        "n": 285,
+        "p": 144.754782967247,
+        "hit": 148
+      },
+      "1st quarter winner (tie = no bet)": {
+        "n": 268,
+        "p": 157.9007492744657,
+        "hit": 133
+      },
+      "1st quarter spread": {
+        "n": 285,
+        "p": 145.89826641570875,
+        "hit": 146
+      },
+      "1st quarter total": {
+        "n": 285,
+        "p": 146.18939541651937,
+        "hit": 144
+      },
+      "Winning margin": {
+        "n": 285,
+        "p": 113.59988340810818,
+        "hit": 88
+      },
+      "Player points": {
+        "n": 3985,
+        "p": 2214.882226912648,
+        "hit": 2115
+      },
+      "Player rebounds": {
+        "n": 3984,
+        "p": 2249.280093848196,
+        "hit": 2174
+      },
+      "Player assists": {
+        "n": 3957,
+        "p": 2282.871046107545,
+        "hit": 2230
+      },
+      "Player 3-pointers made": {
+        "n": 3448,
+        "p": 2052.996955362986,
+        "hit": 2021
+      }
+    }
+  },
+  {
+    "key": "nfl",
+    "name": "NFL",
+    "n": 148,
+    "withPlayers": 148,
+    "mk": {
+      "n": 148,
+      "modelHit": 98,
+      "baseHit": 94,
+      "mktHit": 100,
+      "modelLL": 93.17753513715131,
+      "baseLL": 92.58259556416698,
+      "mktLL": 88.07367972102271
+    },
+    "books": {
+      "result": {
+        "bets": 100,
+        "wins": 37,
+        "profit": -9.340357296477377
+      },
+      "total": {
+        "bets": 111,
+        "wins": 48,
+        "profit": -19.34368852681552
+      },
+      "spread": {
+        "bets": 88,
+        "wins": 42,
+        "profit": -7.576588112338802
+      }
+    },
+    "booksBase": {
+      "result": {
+        "bets": 102,
+        "wins": 37,
+        "profit": -2.4916448238167286
+      },
+      "total": {
+        "bets": 111,
+        "wins": 48,
+        "profit": -19.34368852681552
+      },
+      "spread": {
+        "bets": 92,
+        "wins": 42,
+        "profit": -11.59181750653422
+      }
+    },
+    "families": {
+      "Moneyline": {
+        "n": 148,
+        "p": 97.33443612531852,
+        "hit": 98
+      },
+      "Point spread": {
+        "n": 146,
+        "p": 85.19299219195057,
+        "hit": 71
+      },
+      "Total points": {
+        "n": 148,
+        "p": 89.14596192701111,
+        "hit": 72
+      },
+      "Team total points": {
+        "n": 296,
+        "p": 151.28657382901238,
+        "hit": 167
+      },
+      "1st half winner (tie = no bet)": {
+        "n": 139,
+        "p": 85.69038547069165,
+        "hit": 93
+      },
+      "1st half spread": {
+        "n": 148,
+        "p": 75.5300708710975,
+        "hit": 84
+      },
+      "1st half total": {
+        "n": 148,
+        "p": 75.73874574347953,
+        "hit": 79
+      },
+      "1st quarter winner (tie = no bet)": {
+        "n": 115,
+        "p": 65.94870431451051,
+        "hit": 70
+      },
+      "1st quarter spread": {
+        "n": 148,
+        "p": 76.43411714846113,
+        "hit": 83
+      },
+      "1st quarter total": {
+        "n": 148,
+        "p": 76.2701467385055,
+        "hit": 69
+      },
+      "Winning margin": {
+        "n": 148,
+        "p": 43.55558109605546,
+        "hit": 40
+      }
+    }
+  },
+  {
+    "key": "nhl",
+    "name": "NHL",
+    "n": 396,
+    "withPlayers": 396,
+    "mk": {
+      "n": 396,
+      "modelHit": 225,
+      "baseHit": 213,
+      "mktHit": 246,
+      "modelLL": 268.1979497258842,
+      "baseLL": 270.01869658237536,
+      "mktLL": 258.2268504591784
+    },
+    "books": {
+      "result": {
+        "bets": 228,
+        "wins": 76,
+        "profit": -44.70706903093743
+      },
+      "total": {
+        "bets": 150,
+        "wins": 73,
+        "profit": -9.143485330007726
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "booksBase": {
+      "result": {
+        "bets": 216,
+        "wins": 66,
+        "profit": -51.878552332420725
+      },
+      "total": {
+        "bets": 136,
+        "wins": 62,
+        "profit": -16.838972832673953
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "families": {
+      "Moneyline (incl. overtime)": {
+        "n": 396,
+        "p": 222.5194882599877,
+        "hit": 225
+      },
+      "Regulation time result": {
+        "n": 395,
+        "p": 186.4231598923991,
+        "hit": 181
+      },
+      "Total goals": {
+        "n": 396,
+        "p": 221.24571683696536,
+        "hit": 191
+      },
+      "Total goals odd / even": {
+        "n": 396,
+        "p": 261.570576295072,
+        "hit": 274
+      },
+      "Team goals": {
+        "n": 792,
+        "p": 458.58365003192034,
+        "hit": 453
+      },
+      "1st period result": {
+        "n": 396,
+        "p": 143.29414537392395,
+        "hit": 145
+      },
+      "1st period goals": {
+        "n": 396,
+        "p": 211.51258070389207,
+        "hit": 230
+      }
+    }
+  }
+]

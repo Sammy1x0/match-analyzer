@@ -1,0 +1,5 @@
+.cache/
+.claude/
+node_modules/
+backtest-results-before-tuning.json
+tuned.json
