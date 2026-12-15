@@ -17,8 +17,6 @@ const SPORTS = {
     type: 'poisson', homeF: 1.12, awayF: 0.90, prior: 8, minGames: 6, recentWeight: 0.15, recentN: 6, rho: -0.06, draw: true, defaultTotal: 2.5, unit: 'goals',
     injuryK: 0, // measured: effect of missing regulars on expected goals
     p1: { label: '1st half', share: 0.44 }, // measured: share of goals scored in the first half
-    corners: { prior: 8, homeF: 1.08, awayF: 0.92, disp: 1.15 }, // measured
-    cards: { prior: 8, homeF: 0.94, awayF: 1.06, disp: 1.1 },    // measured
   },
   hockey: {
     type: 'poisson', homeF: 1.04, awayF: 0.97, prior: 48, minGames: 8, recentWeight: 0.15, recentN: 10, rho: 0, draw: false, defaultTotal: 5.5, unit: 'goals',
@@ -42,6 +40,24 @@ const SPORTS = {
     q1: { marginShare: 0.22, totalShare: 0.2, sdMargin: 6, sdTotal: 6 },     // measured
   },
 };
+// Team stat markets per sport: [key, name in market titles, category in the app].
+// Each gets a total, a "most" and a per-team line. Settings per stat are measured (params.json).
+const STATS = {
+  soccer: [['co', 'corners', 'Corners'], ['cd', 'bookings', 'Bookings'], ['sh', 'shots', 'Shots'], ['sot', 'shots on target', 'Shots'],
+    ['fo', 'fouls', 'Fouls, offsides, tackles, saves'], ['of', 'offsides', 'Fouls, offsides, tackles, saves'], ['tk', 'tackles', 'Fouls, offsides, tackles, saves'], ['sv', 'goalkeeper saves', 'Fouls, offsides, tackles, saves']],
+  hockey: [['sh', 'shots on goal', 'Team stats'], ['ht', 'hits', 'Team stats'], ['bk', 'blocked shots', 'Team stats'], ['pim', 'penalty minutes', 'Team stats']],
+  basketball: [['reb', 'rebounds', 'Team stats'], ['ast', 'assists', 'Team stats'], ['tpm', '3-pointers made', 'Team stats'], ['to', 'turnovers', 'Team stats'], ['stl', 'steals', 'Team stats'], ['blk', 'blocks', 'Team stats']],
+  football: [['yds', 'total yards', 'Team stats'], ['pyd', 'passing yards', 'Team stats'], ['ryd', 'rushing yards', 'Team stats'], ['fd', 'first downs', 'Team stats'], ['to', 'turnovers', 'Team stats']],
+};
+const STAT_DEFAULT = { prior: 12, homeF: 1, awayF: 1, disp: 1.2 };
+// Player props per sport: [key, label, scales with the team's expected scoring, smallest average worth listing].
+const PROPS = {
+  basketball: [['pts', 'Points', 1, 2], ['reb', 'Rebounds', 0, 1], ['ast', 'Assists', 1, 1], ['tpm', '3-pointers made', 1, 0.4], ['stl', 'Steals', 0, 0.4], ['blk', 'Blocks', 0, 0.4], ['to', 'Turnovers', 0, 0.6], ['pra', 'Points + rebounds + assists', 1, 4]],
+  soccer: [['sh', 'Shots', 1, 0.5], ['sot', 'Shots on target', 1, 0.25], ['g', 'Goals (over 0.5 = to score)', 1, 0.12], ['a', 'Assists', 1, 0.1], ['fc', 'Fouls committed', 0, 0.5], ['cd', 'Cards (over 0.5 = to be booked)', 0, 0.12], ['sv', 'Saves', 0, 1]],
+  hockey: [['sog', 'Shots on goal', 1, 0.8], ['pts', 'Points', 1, 0.3], ['g', 'Goals (over 0.5 = to score)', 1, 0.15], ['a', 'Assists', 1, 0.2], ['sv', 'Saves', 0, 10]],
+  football: [['pyd', 'Passing yards', 1, 80], ['ptd', 'Passing touchdowns', 1, 0.5], ['cmp', 'Completions', 0, 8], ['ryd', 'Rushing yards', 1, 15], ['rec', 'Receptions', 0, 1.5], ['recyd', 'Receiving yards', 1, 15], ['td', 'Touchdowns (rushing + receiving)', 1, 0.2]],
+};
+
 function applyParams(measured) {
   for (const s of Object.keys(measured || {})) if (SPORTS[s]) for (const [k, v] of Object.entries(measured[s])) SPORTS[s][k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...SPORTS[s][k], ...v } : v;
 }
@@ -139,39 +155,76 @@ function book() {
   };
 }
 
-// Corners / bookings: each side's count from its own rate and the opponent's conceded rate.
-function countMarkets(b, kind, c, cc, opts, home, away) {
-  const { name, prefix, noun } = kind;
+// Team stat markets (corners, bookings, shots, rebounds, yards…): each side's count comes from
+// its own rate and what the opponent usually allows, both relative to the league average.
+// In cups the two sides can come from different leagues, so each carries its own average.
+function countMarkets(b, [prefix, name, cat], c, cc, opts, home, away) {
+  if (!c || !c.home || !c.away || c.home.n < 3 || c.away.n < 3 || !(c.avg > 0)) return null;
+  cc = { ...STAT_DEFAULT, ...cc };
   const hf = opts.neutral ? 1 : cc.homeF, af = opts.neutral ? 1 : cc.awayF;
-  const rate = (t, k) => shrunk(t[k], t.n, c.avg, cc.prior) / c.avg;
+  const rate = (t, k) => { const avg = t.avg || c.avg; return shrunk(t[k], t.n, avg, cc.prior) / avg; };
   const lh = c.avg * rate(c.home, 'f') * rate(c.away, 'a') * hf;
   const la = c.avg * rate(c.away, 'f') * rate(c.home, 'a') * af;
-  const MAX = 30, dh = countDist(lh, cc.disp, MAX), da = countDist(la, cc.disp, MAX);
-  const tot = new Array(2 * MAX + 1).fill(0);
-  let pH = 0, pD = 0, pA = 0;
-  for (let i = 0; i <= MAX; i++) for (let j = 0; j <= MAX; j++) { const p = dh[i] * da[j]; tot[i + j] += p; if (i > j) pH += p; else if (i === j) pD += p; else pA += p; }
-
+  const big = lh + la > 80; // yards and the like: a bell curve instead of counting every value
+  let tot, dh, da, pH, pD = 0, pA;
+  const sd = m => Math.sqrt(Math.max(m, 1) * cc.disp);
+  if (big) { pH = normCdf((lh - la) / Math.sqrt(sd(lh) ** 2 + sd(la) ** 2)); pA = 1 - pH; }
+  else {
+    const MAX = Math.min(120, Math.ceil(Math.max(lh, la) * 2.5 + 12));
+    dh = countDist(lh, cc.disp, MAX); da = countDist(la, cc.disp, MAX); tot = new Array(2 * MAX + 1).fill(0); pH = 0; pA = 0;
+    for (let i = 0; i <= MAX; i++) for (let j = 0; j <= MAX; j++) { const p = dh[i] * da[j]; tot[i + j] += p; if (i > j) pH += p; else if (i === j) pD += p; else pA += p; }
+  }
+  const ou = (dist, mean, sdv, line) => (big ? (() => { const o = 1 - normCdf((line - mean) / sdv); return { over: o, under: 1 - o }; })() : overUnder(dist, line));
   const line = lineOf(opts, prefix, halfLine(lh + la));
-  let g = b.group(`Total ${name}`, { lineKey: prefix, line });
-  const t = overUnder(tot, line);
-  g(`${prefix}_ov`, `Over ${line} ${noun}`, t.over); g(`${prefix}_un`, `Under ${line} ${noun}`, t.under);
-  g = b.group(`Most ${name}`);
-  g(`${prefix}_h`, home.name, pH); g(`${prefix}_d`, 'Level', pD); g(`${prefix}_a`, away.name, pA);
+  let g = b.group(`Total ${name}`, { lineKey: prefix, line, cat });
+  const t = ou(tot, lh + la, Math.sqrt(sd(lh) ** 2 + sd(la) ** 2), line);
+  g(`${prefix}_ov`, `Over ${line}`, t.over); g(`${prefix}_un`, `Under ${line}`, t.under);
+  g = b.group(`Most ${name}`, { cat });
+  g(`${prefix}_h`, home.name, pH); if (!big) g(`${prefix}_d`, 'Level', pD); g(`${prefix}_a`, away.name, pA);
   for (const [side, team, dist, lam] of [['h', home, dh, lh], ['a', away, da, la]]) {
     const lk = `${prefix}_${side}`, ln = lineOf(opts, lk, halfLine(lam));
-    g = b.group(`${team.name} ${name}`, { lineKey: lk, line: ln });
-    const r = overUnder(dist, ln);
+    g = b.group(`${team.name} ${name}`, { lineKey: lk, line: ln, cat });
+    const r = ou(dist, lam, sd(lam), ln);
     g(`${lk}_ov`, `Over ${ln}`, r.over); g(`${lk}_un`, `Under ${ln}`, r.under);
   }
   return { home: lh, away: la, total: lh + la };
 }
+function statMarkets(b, sport, cfg, opts, home, away) {
+  const out = {};
+  for (const def of STATS[sport] || []) { const r = countMarkets(b, def, opts.counts?.[def[0]], cfg.stats?.[def[0]], opts, home, away); if (r) out[def[0]] = r; }
+  return out;
+}
+
+// Player props: each player's recent per-game average, scaled by how the team is expected to
+// score, with a spread measured from his own games. eh / ea = the teams' expected scores.
+function propMarkets(sport, cfg, opts, home, away, eh, ea) {
+  if (!opts.props) return undefined;
+  const props = [];
+  for (const [side, team, exp] of [['home', home, eh], ['away', away, ea]]) {
+    const usual = team.gp ? team.pf / team.gp : 0;
+    const scale = usual > 0 ? Math.max(0.9, Math.min(1.1, exp / usual)) : 1;
+    for (const pl of opts.props[side] || []) for (const [sk, label, scales, minMean] of PROPS[sport] || []) {
+      const st = pl.stats?.[sk]; if (!st || st.mean < minMean) continue;
+      const mean = st.mean * (scales ? scale : 1) * (cfg.propMean?.[sk] ?? 1);
+      const mult = (typeof cfg.propDisp === 'object' ? cfg.propDisp?.[sk] : cfg.propDisp) || 1;
+      const key = `p_${pl.id}_${sk}`, line = lineOf(opts, key, halfLine(mean));
+      let r;
+      if (mean > 40) { const sdv = Math.sqrt(Math.max(st.vr, mean) * mult), o = 1 - normCdf((line - mean) / sdv); r = { over: o, under: 1 - o }; }
+      else r = overUnder(countDist(mean, Math.max(1, st.vr / Math.max(st.mean, 0.01)) * mult, Math.ceil(mean * 4 + 25)), line);
+      props.push({ key, side, playerId: pl.id, player: pl.name, pos: pl.pos, stat: label, sk, games: st.n, mean, line, pOver: r.over, pUnder: r.under });
+    }
+  }
+  return props;
+}
 
 function poissonModel(cfg, home, away, leagueAvg, opts) {
   const hf = opts.neutral ? 1 : cfg.homeF, af = opts.neutral ? 1 : cfg.awayF;
-  const attH = blended(home, 'pf', leagueAvg, cfg) / leagueAvg;
-  const defH = blended(home, 'pa', leagueAvg, cfg) / leagueAvg;
-  const attA = blended(away, 'pf', leagueAvg, cfg) / leagueAvg;
-  const defA = blended(away, 'pa', leagueAvg, cfg) / leagueAvg;
+  // In cups each side is rated against its own league (avg) and moved by that league's strength (k).
+  const avH = home.avg || leagueAvg, avA = away.avg || leagueAvg, kH = home.k || 1, kA = away.k || 1;
+  const attH = blended(home, 'pf', avH, cfg) / avH * kH;
+  const defH = blended(home, 'pa', avH, cfg) / avH / kH;
+  const attA = blended(away, 'pf', avA, cfg) / avA * kA;
+  const defA = blended(away, 'pa', avA, cfg) / avA / kA;
   let lh = leagueAvg * attH * defA * hf;
   let la = leagueAvg * attA * defH * af;
   const base = { home: lh, away: la };
@@ -286,8 +339,8 @@ function poissonModel(cfg, home, away, leagueAvg, opts) {
     base, ratings: { home: { attack: attH, defence: defH }, away: { attack: attA, defence: defA } },
     topScores: scores.slice(0, 6),
   };
-  if (opts.counts?.corners && cfg.corners) out.corners = countMarkets(b, { name: 'corners', prefix: 'co', noun: 'corners' }, opts.counts.corners, cfg.corners, opts, home, away);
-  if (opts.counts?.cards && cfg.cards) out.cards = countMarkets(b, { name: 'bookings', prefix: 'cd', noun: 'cards' }, opts.counts.cards, cfg.cards, opts, home, away);
+  out.stats = statMarkets(b, cfg.sport, cfg, opts, home, away);
+  out.props = propMarkets(cfg.sport, cfg, opts, home, away, lh, la);
   return { ...out, markets: b.markets, groups: b.groups };
 }
 
@@ -356,37 +409,24 @@ function normalModel(cfg, home, away, leagueAvg, opts) {
     }
   }
 
-  // Player props: each player's recent per-game line, scaled by how the team is expected to score.
-  let props;
-  if (opts.props) {
-    props = [];
-    for (const [side, team, exp] of [['home', home, eh], ['away', away, ea]]) {
-      const scale = Math.max(0.9, Math.min(1.1, exp / (team.pf / team.gp || exp)));
-      for (const pl of opts.props[side] || []) for (const [stat, label] of [['pts', 'Points'], ['reb', 'Rebounds'], ['ast', 'Assists'], ['tpm', '3-pointers made']]) {
-        const s = pl.stats?.[stat]; if (!s || s.mean < 0.4) continue;
-        const mean = s.mean * (stat === 'reb' ? 1 : scale);
-        const disp = Math.max(1, s.vr / Math.max(s.mean, 0.01)) * (cfg.propDisp || 1);
-        const key = `p_${pl.id}_${stat}`, line = lineOf(opts, key, halfLine(mean));
-        const r = overUnder(countDist(mean, disp, Math.ceil(mean * 4 + 25)), line);
-        props.push({ key, side, playerId: pl.id, player: pl.name, pos: pl.pos, stat: label, games: s.n, mean, line, pOver: r.over, pUnder: r.under });
-      }
-    }
-  }
+  const stats = statMarkets(b, cfg.sport, cfg, opts, home, away);
+  const props = propMarkets(cfg.sport, cfg, opts, home, away, eh, ea);
   return {
     pHome: pH, pDraw: null, pAway: 1 - pH, expHome: eh, expAway: ea, expTotal: total, expMargin: margin,
     spreadLine, totalLine, base, periods,
     ratings: { home: { offence: offH, defence: defH, net: offH - defH }, away: { offence: offA, defence: defA, net: offA - defA } },
-    markets: b.markets, groups: b.groups, props,
+    markets: b.markets, groups: b.groups, props, stats,
   };
 }
 
 // opts: { neutral, cfg, lines: {key: number}, avail: {home:{missing,goalieFactor}, away},
-//         counts: {corners:{home:{f,a,n},away,avg}, cards}, props: {home:[...], away:[...]} }
+//         counts: {statKey: {home:{f,a,n,avg?}, away, avg}}, props: {home:[...], away:[...]} }
+// In cups, home and away also carry avg (their own league's scoring average) and k (league strength).
 function run(sport, home, away, leagueAvg, opts = {}) {
-  const cfg = opts.cfg || SPORTS[sport];
+  const cfg = { ...(opts.cfg || SPORTS[sport]), sport };
   return cfg.type === 'poisson' ? poissonModel(cfg, home, away, leagueAvg, opts) : normalModel(cfg, home, away, leagueAvg, opts);
 }
 
-const API = { SPORTS, run, applyParams, countDist, overUnder, normCdf, halfLine, missingShare, goalieFactor, statusAvail };
+const API = { SPORTS, STATS, PROPS, run, applyParams, countDist, overUnder, normCdf, halfLine, missingShare, goalieFactor, statusAvail };
 if (IS_NODE) module.exports = API; else globalThis.Model = API;
 })();

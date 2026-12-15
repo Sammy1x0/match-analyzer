@@ -35,6 +35,19 @@
   .fixtures { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 8px; margin-top: 14px; -webkit-overflow-scrolling: touch; }
   .fx { flex: 0 0 auto; background: var(--card2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px; text-align: left; }
   .fx:hover { border-color: var(--away); }
+  .fxhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .fxhead h2 { margin: 0; } .fxhead select { max-width: 60%; }
+  .days { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; -webkit-overflow-scrolling: touch; }
+  .days button { flex: 0 0 auto; background: var(--card2); border: 1px solid var(--line); color: var(--dim); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .days button.on { background: var(--home); border-color: var(--home); color: #06101f; font-weight: 600; }
+  .fxc { color: var(--dim); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin: 14px 0 6px; }
+  .fxr { display: flex; width: 100%; gap: 10px; align-items: center; text-align: left; background: var(--card2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; cursor: pointer; font: inherit; font-size: 14px; }
+  .fxr:hover, .fxr.on { border-color: var(--away); }
+  .fxr time { color: var(--dim); font-size: 12px; flex: 0 0 62px; }
+  .fxr span { flex: 1; min-width: 0; }
+  #custom { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  #custom summary { cursor: pointer; color: var(--dim); font-size: 13px; }
+  #custom .controls { margin-top: 12px; }
   .fx small { display: block; color: var(--dim); font-size: 11px; }
   .muted { color: var(--dim); } .err { color: var(--bad); }
 
@@ -111,17 +124,21 @@
 <body>
 <div class="wrap">
   <h1>Match Analyzer</h1>
-  <p class="sub">Pick a match. The model rates both teams, adjusts for who is available, and gives a pick for every market. <span id="updated"></span></p>
+  <p class="sub">Tap a match. The model rates both teams, adjusts for who is available, and gives a pick for every market. <span id="updated"></span></p>
 
   <div class="card">
-    <div class="controls">
-      <div><label for="league">League</label><select id="league"></select></div>
-      <div><label for="home">Home team</label><select id="home"></select></div>
-      <div><label for="away">Away team</label><select id="away"></select></div>
-      <button class="go" id="go">Analyze</button>
-    </div>
-    <label class="check"><input type="checkbox" id="neutral"> Neutral venue (no home advantage)</label>
-    <div class="fixtures" id="fixtures"></div>
+    <div class="fxhead"><h2>Fixtures</h2><select id="fcomp" aria-label="Competition"></select></div>
+    <div class="days" id="days"></div>
+    <div id="fxlist"></div>
+    <details id="custom"><summary>Any two teams (hypothetical match)</summary>
+      <div class="controls">
+        <div><label for="league">Competition</label><select id="league"></select></div>
+        <div><label for="home">Home team</label><select id="home"></select></div>
+        <div><label for="away">Away team</label><select id="away"></select></div>
+        <button class="go" id="go">Analyze</button>
+      </div>
+      <label class="check"><input type="checkbox" id="neutral"> Neutral venue (no home advantage)</label>
+    </details>
   </div>
 
   <div id="out"></div>

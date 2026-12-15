@@ -1,5 +1,5 @@
 // Shared data layer: feed access, per-game player records, and player-availability maths.
-// Used by the server (live matches) and by the backtest/tuning scripts (past matches).
+// Used by the data build (current teams) and by the backtest/tuning scripts (past matches).
 const fs = require('fs');
 const path = require('path');
 
@@ -28,6 +28,7 @@ const num = v => { const n = typeof v === 'string' ? parseFloat(v) : v; return N
 const mmss = s => { const [m, sec] = String(s || '').split(':').map(Number); return Number.isFinite(m) ? m + (Number.isFinite(sec) ? sec / 60 : 0) : 0; };
 
 // How many past games define a team's "usual" line-up, and the fewest needed to say anything.
+const VERSION = 3; // bump when the per-game record below gains fields: older cache files are refetched
 const WINDOW = { basketball: 15, hockey: 15, soccer: 10, football: 6 };
 const MIN_WINDOW = { basketball: 4, hockey: 4, soccer: 4, football: 3 };
 
@@ -58,7 +59,34 @@ async function loadGames(key, sport, which = 'cur') {
   return out;
 }
 
-// ---------- One game's summary -> bookmaker lines + who played ----------
+// Every finished game of a cup season, read month by month from the scoreboard.
+async function loadCupGames(key, which = 'cur') {
+  const file = path.join(CACHE, `cupgames-${key}-${which}.json`);
+  if (which === 'prev' && fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+  const season = (await get(`/site/v2/sports/soccer/${key}/scoreboard`)).leagues?.[0]?.season;
+  const start = new Date(season.startDate), months = [];
+  // This season: from its first month to now. Last season: the twelve months before that.
+  const from = which === 'prev' ? new Date(Date.UTC(start.getUTCFullYear() - 1, start.getUTCMonth(), 1)) : new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
+  const to = which === 'prev' ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1)) : new Date(Date.now() + 86400000);
+  for (let d = from; d < to; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) months.push(`${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  const games = new Map();
+  await pool(months, 4, async m => {
+    const sb = await get(`/site/v2/sports/soccer/${key}/scoreboard?dates=${m}&limit=500`).catch(() => ({ events: [] }));
+    for (const ev of sb.events || []) {
+      const c = ev.competitions?.[0];
+      if (!c?.status?.type?.completed || games.has(ev.id)) continue;
+      const h = c.competitors.find(x => x.homeAway === 'home'), a = c.competitors.find(x => x.homeAway === 'away');
+      const hs = h && scoreOf(h), as = a && scoreOf(a);
+      if (hs == null || as == null) continue;
+      games.set(ev.id, { id: ev.id, date: ev.date, home: h.team.id, away: a.team.id, hs, as, neutral: !!c.neutralSite });
+    }
+  });
+  const out = [...games.values()].sort((x, y) => new Date(x.date) - new Date(y.date));
+  fs.writeFileSync(file, JSON.stringify(out));
+  return out;
+}
+
+// ---------- One game's summary -> bookmaker lines + who played + team stats ----------
 function extractOdds(sum) {
   const pc = (sum.pickcenter || [])[0];
   if (!pc) return null;
@@ -69,26 +97,31 @@ function extractOdds(sum) {
     spread: num(pc.spread), sp_h: amToDec(num(pc.homeTeamOdds?.spreadOdds)), sp_a: amToDec(num(pc.awayTeamOdds?.spreadOdds)),
   };
 }
+// Drops zero stat fields so the cache stays small; a missing field reads as 0.
+const lean = o => { for (const k of Object.keys(o)) if (o[k] === 0 && k !== 'w' && k !== 'prod') delete o[k]; return o; };
 
-// Per team: players [{id, n, pos, w, prod}] where w = playing-time weight in this game and
-// prod = box-score production. Hockey also gets goalies [{id, n, toi, sa, sv}].
+// Per team: players [{id, n, pos, w, prod, ...stats}] where w = playing-time weight in this
+// game and prod = box-score production. Hockey also gets goalies [{id, n, toi, sa, sv}];
+// American football gets sp = passers, runners and receivers with their yardage.
 function extractPlayers(sport, sum) {
   const out = {};
   if (sport === 'soccer') {
     for (const r of sum.rosters || []) {
       if (!r.team?.id || !Array.isArray(r.roster) || !r.roster.length) continue;
-      const stat = (e, names) => { const s = (e.stats || []).find(x => names.includes(x.name)); return s ? num(s.value) || 0 : 0; };
-      out[r.team.id] = { players: r.roster.filter(e => e.athlete?.id).map(e => ({
-        id: e.athlete.id, n: e.athlete.displayName, pos: e.position?.abbreviation || '',
-        w: e.starter ? 1 : 0.3, // in the XI, or only on the bench
-        prod: stat(e, ['totalGoals', 'goals']) + stat(e, ['goalAssists', 'assists']),
-      })) };
+      const stat = (e, name) => { const x = (e.stats || []).find(y => y.name === name); return x ? num(x.value) || 0 : 0; };
+      out[r.team.id] = { players: r.roster.filter(e => e.athlete?.id).map(e => {
+        const pos = e.position?.abbreviation || '', g = stat(e, 'totalGoals'), a = stat(e, 'goalAssists');
+        return lean({ id: e.athlete.id, n: e.athlete.displayName, pos,
+          w: e.starter ? 1 : 0.3, // in the XI, or only on the bench
+          prod: g + a, g, a, sh: stat(e, 'totalShots'), sot: stat(e, 'shotsOnTarget'), fc: stat(e, 'foulsCommitted'),
+          cd: stat(e, 'yellowCards') + stat(e, 'redCards'), sv: pos === 'G' ? stat(e, 'saves') || Math.max(0, stat(e, 'shotsFaced') - stat(e, 'goalsConceded')) : 0 });
+      }) };
     }
     return out;
   }
   for (const t of sum.boxscore?.players || []) {
     if (!t.team?.id) continue;
-    const team = { players: [] };
+    const team = { players: [] }, sp = new Map();
     for (const g of t.statistics || []) {
       const L = g.labels || g.names || [];
       const ix = name => L.indexOf(name);
@@ -99,30 +132,48 @@ function extractPlayers(sport, sum) {
         if (sport === 'basketball') {
           const w = val(a, 'MIN'); if (w <= 0) continue;
           const tpm = num(String(a.stats[ix('3PT')] || '').split('-')[0]) || 0;
-          team.players.push({ ...base, w, prod: Math.max(0, val(a, 'PTS') + 0.7 * val(a, 'REB') + 0.7 * val(a, 'AST') + val(a, 'STL') + val(a, 'BLK') - val(a, 'TO')), pts: val(a, 'PTS'), reb: val(a, 'REB'), ast: val(a, 'AST'), tpm });
+          team.players.push(lean({ ...base, w, prod: Math.max(0, val(a, 'PTS') + 0.7 * val(a, 'REB') + 0.7 * val(a, 'AST') + val(a, 'STL') + val(a, 'BLK') - val(a, 'TO')),
+            pts: val(a, 'PTS'), reb: val(a, 'REB'), ast: val(a, 'AST'), tpm, stl: val(a, 'STL'), blk: val(a, 'BLK'), to: val(a, 'TO') }));
         } else if (sport === 'hockey') {
           if (g.name === 'goalies') { const toi = mmss(a.stats[ix('TOI')]); if (toi > 0) (team.goalies ||= []).push({ id: base.id, n: base.n, toi, sa: val(a, 'SA'), sv: val(a, 'SV') }); }
-          else { const w = mmss(a.stats[ix('TOI')]); if (w > 0) team.players.push({ ...base, w, prod: val(a, 'G') + val(a, 'A') }); }
-        } else if (sport === 'football' && g.name === 'passing') {
-          const att = num(String(a.stats[ix('C/ATT')] || '').split('/')[1]) || 0;
-          if (att > 0) team.players.push({ ...base, pos: 'QB', w: att, prod: 0 });
+          else { const w = mmss(a.stats[ix('TOI')]); if (w > 0) team.players.push(lean({ ...base, w, prod: val(a, 'G') + val(a, 'A'), g: val(a, 'G'), a: val(a, 'A'), sog: val(a, 'S') })); }
+        } else if (sport === 'football') {
+          const e = sp.get(base.id) || { ...base }; sp.set(base.id, e);
+          if (g.name === 'passing') {
+            const [cmp, att] = String(a.stats[ix('C/ATT')] || '').split('/').map(x => num(x) || 0);
+            if (att > 0) team.players.push({ ...base, pos: 'QB', w: att, prod: 0 });
+            e.cmp = cmp; e.att = att; e.pyd = val(a, 'YDS'); e.ptd = val(a, 'TD');
+          } else if (g.name === 'rushing') { e.car = val(a, 'CAR'); e.ryd = val(a, 'YDS'); e.td = (e.td || 0) + val(a, 'TD'); }
+          else if (g.name === 'receiving') { e.rec = val(a, 'REC'); e.recyd = val(a, 'YDS'); e.td = (e.td || 0) + val(a, 'TD'); }
         }
       }
     }
-    if (sport === 'football') { team.players.sort((x, y) => y.w - x.w); team.players = team.players.slice(0, 1); } // the quarterback who took most of the throws
+    if (sport === 'football') {
+      team.players.sort((x, y) => y.w - x.w); team.players = team.players.slice(0, 1); // the quarterback who took most of the throws
+      team.sp = [...sp.values()].filter(e => e.att || e.car || e.rec).map(lean);
+    }
     if (team.players.length) out[t.team.id] = team;
   }
   return out;
 }
 
-// Players plus, per team: ts = team stats (soccer corners and cards), per = points by period.
+// Which feed statistic each team stat comes from.
+const TEAM_STATS = {
+  soccer: { co: 'wonCorners', yc: 'yellowCards', rc: 'redCards', sh: 'totalShots', sot: 'shotsOnTarget', fo: 'foulsCommitted', of: 'offsides', sv: 'saves', tk: 'totalTackles' },
+  hockey: { sh: 'shotsTotal', ht: 'hits', bk: 'blockedShots', pim: 'penaltyMinutes' },
+  basketball: { reb: 'totalRebounds', ast: 'assists', tpm: 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', to: 'totalTurnovers', stl: 'steals', blk: 'blocks' },
+  football: { yds: 'totalYards', pyd: 'netPassingYards', ryd: 'rushingYards', fd: 'firstDowns', to: 'turnovers' },
+};
+// Players plus, per team: ts = team stats, per = points by period.
 function extractBox(sport, sum) {
   const out = extractPlayers(sport, sum);
   const ensure = id => (out[id] ||= { players: [] });
-  if (sport === 'soccer') for (const t of sum.boxscore?.teams || []) {
+  for (const t of sum.boxscore?.teams || []) {
     if (!t.team?.id || !t.statistics?.length) continue;
-    const st = n => { const s = t.statistics.find(x => x.name === n); return s ? num(s.displayValue) : null; };
-    if (st('wonCorners') !== null) ensure(t.team.id).ts = { co: st('wonCorners'), yc: st('yellowCards') || 0, rc: st('redCards') || 0 };
+    const ts = {};
+    for (const [k, name] of Object.entries(TEAM_STATS[sport])) { const x = t.statistics.find(y => y.name === name); const v = x ? num(x.displayValue) : null; if (v !== null) ts[k] = v; }
+    if (sport === 'soccer' && ts.yc != null) ts.cd = ts.yc + (ts.rc || 0);
+    if (Object.keys(ts).length) ensure(t.team.id).ts = ts;
   }
   for (const c of sum.header?.competitions?.[0]?.competitors || []) {
     const per = (c.linescores || []).map(l => num(l.displayValue)).filter(v => v !== null);
@@ -134,10 +185,10 @@ function extractBox(sport, sum) {
 // Cached on disk for finished games. Returns null if the feed could not be reached.
 async function summaryData(key, sport, id) {
   const file = path.join(CACHE, `sum-${key}-${id}.json`);
-  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (fs.existsSync(file)) { try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); if (c.v === VERSION) return c; } catch { /* unreadable: refetch */ } }
   let sum;
   try { sum = await get(`/site/v2/sports/${sport}/${key}/summary?event=${id}`); } catch { return null; }
-  const out = { odds: extractOdds(sum), box: extractBox(sport, sum) };
+  const out = { v: VERSION, odds: extractOdds(sum), box: extractBox(sport, sum) };
   fs.writeFileSync(file, JSON.stringify(out));
   return out;
 }
@@ -174,7 +225,8 @@ function profile(sport, boxes) {
   return prof;
 }
 
-const { missingShare, goalieFactor } = require('./model');
+const model = require('./model');
+const { missingShare, goalieFactor } = model;
 // Who actually played in a finished game, as an availability map (used by the backtest).
 function availFromBox(sport, box) {
   const a = {};
@@ -183,75 +235,118 @@ function availFromBox(sport, box) {
 }
 const startingGoalie = box => (box?.goalies || []).slice().sort((x, y) => y.toi - x.toi)[0]?.id || null;
 
-// ---------- Corners / cards inputs, player stat lines ----------
+// ---------- Team stat inputs, player stat lines ----------
 // boxes: a team's past entries, each with .opp = the opponent's entry from the same game.
-function countInputs(boxes, fn) {
+// Returns what the team produced (f) and allowed (a) of stat k over n games.
+function countInputs(boxes, k) {
   const o = { f: 0, a: 0, n: 0 };
-  for (const b of boxes) if (b?.ts && b.opp?.ts) { o.f += fn(b.ts); o.a += fn(b.opp.ts); o.n++; }
+  for (const b of boxes) if (b?.ts?.[k] != null && b.opp?.ts?.[k] != null) { o.f += b.ts[k]; o.a += b.opp.ts[k]; o.n++; }
   return o;
 }
-const cornersOf = ts => ts.co, cardsOf = ts => ts.yc + ts.rc;
-
-// Basketball: recent per-game stat lines for the main rotation players.
+// A player's value for a prop stat in one game's record.
+function statVal(sport, p, sk) {
+  if (sk === 'pra') return (p.pts || 0) + (p.reb || 0) + (p.ast || 0);
+  if (sport === 'hockey' && sk === 'pts') return (p.g || 0) + (p.a || 0);
+  return p[sk] || 0;
+}
+const PROP_MIN_GAMES = { basketball: 5, hockey: 5, soccer: 4, football: 3 };
+const PROP_PLAYERS = { basketball: 8, hockey: 14, soccer: 14, football: 9 };
+// Recent per-game stat lines for a team's main players. Soccer counts only games the player
+// started, so those props read "if he starts". Hockey goalies count games they played in full.
 function playerStats(sport, boxes) {
-  if (sport !== 'basketball') return [];
   const by = new Map();
-  for (const b of boxes.filter(Boolean).slice(-WINDOW[sport])) for (const p of b.players) {
-    if (p.pts === undefined) continue;
-    const e = by.get(p.id) || { id: p.id, name: p.n, pos: p.pos, min: 0, log: [] };
-    e.min += p.w; e.log.push(p); by.set(p.id, e);
+  const add = (p, wt, goalie) => { const e = by.get(p.id) || { id: p.id, name: p.n, pos: goalie ? 'G' : p.pos || '', wt: 0, log: [], goalie }; e.wt += wt; e.log.push(p); e.name = p.n; by.set(p.id, e); };
+  for (const b of boxes.filter(Boolean).slice(-WINDOW[sport])) {
+    if (sport === 'soccer') { for (const p of b.players) if (p.w === 1) add(p, 1); }
+    else if (sport === 'football') { for (const p of b.sp || []) add(p, (p.att || 0) + (p.car || 0) + (p.rec || 0)); }
+    else { for (const p of b.players) add(p, p.w); if (sport === 'hockey') for (const g of b.goalies || []) if (g.toi >= 50) add(g, g.toi, true); }
   }
   const out = [];
   for (const e of by.values()) {
-    if (e.log.length < 5) continue;
+    if (e.log.length < (e.goalie ? 3 : PROP_MIN_GAMES[sport])) continue;
     const stats = {};
-    for (const k of ['pts', 'reb', 'ast', 'tpm']) {
-      const v = e.log.map(x => x[k]), n = v.length, mean = v.reduce((a, b) => a + b, 0) / n;
-      stats[k] = { n, mean, vr: v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) };
+    for (const [sk, , , minMean] of model.PROPS[sport]) {
+      if (sk === 'sv' ? !(e.goalie || (sport === 'soccer' && e.pos === 'G')) : e.goalie) continue;
+      const v = e.log.map(x => statVal(sport, x, sk)), n = v.length, mean = v.reduce((a, b) => a + b, 0) / n;
+      if (mean >= minMean) stats[sk] = { n, mean, vr: v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) };
     }
-    out.push({ id: e.id, name: e.name, pos: e.pos, mpg: e.min / e.log.length, stats });
+    if (Object.keys(stats).length) out.push({ id: e.id, name: e.name, pos: e.pos, wt: e.wt, goalie: e.goalie || undefined, stats });
   }
-  return out.sort((a, b) => b.mpg - a.mpg).slice(0, 8);
+  return out.sort((a, b) => b.wt - a.wt).slice(0, PROP_PLAYERS[sport]);
+}
+// What a player actually did in a finished game, or null if the prop does not apply
+// (did not play; soccer: did not start; goalie: did not play the full game).
+function propActual(sport, box, p) {
+  if (!box) return null;
+  if (sport === 'hockey' && p.sk === 'sv') { const g = (box.goalies || []).find(x => x.id === p.playerId); return g && g.toi >= 50 ? g.sv : null; }
+  const pl = (sport === 'football' ? box.sp || [] : box.players).find(x => x.id === p.playerId);
+  if (!pl || (sport === 'soccer' && pl.w !== 1)) return null;
+  return statVal(sport, pl, p.sk);
 }
 
+// League strength multipliers for cup ties between teams from different leagues (see strength.js).
+function strengths(which) { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'strength.json'), 'utf8'))[which] || {}; } catch { return {}; } }
+
 // ---------- Walk-forward snapshots: what was known before each game ----------
-// Returns [{g, home, away, avg, odds, avail, counts, props, box}] for games where both teams
-// have enough history. box = what actually happened (for settling), everything else = known beforehand.
-async function snapshots(key, sport, cfg, which = 'cur', log = () => {}) {
-  const games = await loadGames(key, sport, which);
-  log(`${key} ${which}: ${games.length} games, loading player records…`);
-  const sums = await pool(games, 6, g => summaryData(key, sport, g.id));
-  const hist = new Map(), boxes = new Map(), last = new Map(); let goals = 0, tg = 0; const out = [];
-  const lg = { co: 0, cd: 0, n: 0 };
-  const sum = (a, k) => a.reduce((s, x) => s + x[k], 0);
+// comp: {key, sport} for a league, or {key, sport, from: [league keys]} for a cup, whose teams
+// are rated from their own league's games up to that date.
+// Returns [{g, home, away, avg, odds, avail, counts, props, box, neutral}] for games where both
+// teams have enough history. box = what actually happened (for settling); the rest was known beforehand.
+async function snapshots(comp, cfg, which = 'cur', log = () => {}) {
+  const sport = comp.sport, cup = !!comp.from, K = cup ? strengths('backtest') : null;
+  const stream = [];
+  for (const lk of comp.from || [comp.key]) {
+    const gs = await loadGames(lk, sport, which);
+    log(`${lk} ${which}: ${gs.length} games, loading player records…`);
+    const sums = await pool(gs, 8, g => summaryData(lk, sport, g.id));
+    gs.forEach((g, i) => stream.push({ g, s: sums[i], lk, feed: true, target: !cup }));
+  }
+  if (cup) {
+    const gs = await loadCupGames(comp.key, which);
+    log(`${comp.key} ${which}: ${gs.length} cup games, loading player records…`);
+    const sums = await pool(gs, 8, g => summaryData(comp.key, sport, g.id));
+    gs.forEach((g, i) => stream.push({ g, s: sums[i], lk: null, feed: false, target: true }));
+  }
+  stream.sort((x, y) => new Date(x.g.date) - new Date(y.g.date));
+
+  const hist = new Map(), boxes = new Map(), last = new Map(), teamLg = new Map(), Ls = new Map(), out = [];
+  const lgOf = lk => { if (!Ls.has(lk)) Ls.set(lk, { goals: 0, tg: 0, st: {} }); return Ls.get(lk); };
+  const sum = (a, k) => a.reduce((x, y) => x + y[k], 0);
   const mk = (h, name) => { const r = h.slice(-cfg.recentN); return { name, gp: h.length, pf: sum(h, 'gf'), pa: sum(h, 'ga'), recent: { n: r.length, gf: sum(r, 'gf'), ga: sum(r, 'ga') } }; };
-  games.forEach((g, i) => {
-    const s = sums[i], hh = hist.get(g.home) || [], ah = hist.get(g.away) || [];
-    const hb = boxes.get(g.home) || [], ab = boxes.get(g.away) || [];
-    const bH = s?.box?.[g.home], bA = s?.box?.[g.away], t = new Date(g.date).getTime();
-    if (hh.length >= cfg.minGames && ah.length >= cfg.minGames) {
+  const statKeys = (model.STATS[sport] || []).map(d => d[0]);
+  for (const { g: raw, s, lk, feed, target } of stream) {
+    const bH = s?.box?.[raw.home], bA = s?.box?.[raw.away], t = new Date(raw.date).getTime();
+    // Soccer games that went to extra time: markets settle on the 90 minutes.
+    const g = sport === 'soccer' && bH?.per?.length > 2 && bA?.per?.length > 2 ? { ...raw, hs: bH.per[0] + bH.per[1], as: bA.per[0] + bA.per[1] } : raw;
+    const hh = hist.get(g.home) || [], ah = hist.get(g.away) || [], hb = boxes.get(g.home) || [], ab = boxes.get(g.away) || [];
+    const lH = lk || teamLg.get(g.home), lA = lk || teamLg.get(g.away);
+    if (target && lH && lA && hh.length >= cfg.minGames && ah.length >= cfg.minGames) {
+      const LH = lgOf(lH), LA = lgOf(lA);
       const side = (prior, box, id) => {
         const prof = profile(sport, prior);
         if (!prof || !box?.players?.length) return null;
         return { missing: missingShare(prof, availFromBox(sport, box), 0), goalieFactor: goalieFactor(prof, startingGoalie(box)), b2b: t - (last.get(id) || 0) < 1.5 * 86400000 ? 1 : 0 };
       };
       const H = side(hb, bH, g.home), A = side(ab, bA, g.away);
-      const snap = { g, home: mk(hh, 'Home'), away: mk(ah, 'Away'), avg: goals / tg, odds: s?.odds || null, avail: H && A ? { home: H, away: A } : null, box: bH && bA ? { home: bH, away: bA } : null };
-      if (sport === 'soccer' && lg.n >= 20) {
-        const c = fn => ({ home: countInputs(hb, fn), away: countInputs(ab, fn) });
-        const co = c(cornersOf), cd = c(cardsOf);
-        if (co.home.n >= 4 && co.away.n >= 4) snap.counts = { corners: { ...co, avg: lg.co / lg.n }, cards: { ...cd, avg: lg.cd / lg.n } };
+      const home = mk(hh, 'Home'), away = mk(ah, 'Away'), avgH = LH.goals / LH.tg, avgA = LA.goals / LA.tg;
+      if (cup) { home.avg = avgH; home.k = K[lH] || 1; away.avg = avgA; away.k = K[lA] || 1; }
+      const snap = { g, home, away, avg: (avgH + avgA) / 2, odds: s?.odds || null, neutral: !!g.neutral, avail: H && A ? { home: H, away: A } : null, box: bH && bA ? { home: bH, away: bA } : null, counts: {} };
+      for (const k of statKeys) {
+        const ch = countInputs(hb, k), ca = countInputs(ab, k), sH = LH.st[k], sA = LA.st[k];
+        if (ch.n >= 4 && ca.n >= 4 && sH?.n >= 20 && sA?.n >= 20) snap.counts[k] = { home: { ...ch, avg: sH.sum / sH.n }, away: { ...ca, avg: sA.sum / sA.n }, avg: (sH.sum / sH.n + sA.sum / sA.n) / 2 };
       }
-      if (sport === 'basketball') snap.props = { home: playerStats(sport, hb), away: playerStats(sport, ab) };
+      snap.props = { home: playerStats(sport, hb), away: playerStats(sport, ab) };
       out.push(snap);
     }
+    if (!feed) continue;
+    const LG = lgOf(lk);
     hist.set(g.home, [...hh, { gf: g.hs, ga: g.as }]); hist.set(g.away, [...ah, { gf: g.as, ga: g.hs }]);
-    last.set(g.home, t); last.set(g.away, t);
+    last.set(g.home, t); last.set(g.away, t); teamLg.set(g.home, lk); teamLg.set(g.away, lk);
     if (bH) boxes.set(g.home, [...hb, { ...bH, opp: bA ? { ts: bA.ts, per: bA.per } : null }]);
     if (bA) boxes.set(g.away, [...ab, { ...bA, opp: bH ? { ts: bH.ts, per: bH.per } : null }]);
-    if (bH?.ts && bA?.ts) { lg.co += bH.ts.co + bA.ts.co; lg.cd += cardsOf(bH.ts) + cardsOf(bA.ts); lg.n += 2; }
-    goals += g.hs + g.as; tg += 2;
-  });
+    for (const k of statKeys) if (bH?.ts?.[k] != null && bA?.ts?.[k] != null) { const x = (LG.st[k] ||= { sum: 0, n: 0 }); x.sum += bH.ts[k] + bA.ts[k]; x.n += 2; }
+    LG.goals += g.hs + g.as; LG.tg += 2;
+  }
   return out;
 }
 
@@ -282,9 +377,10 @@ function settle(k, m, snap, cfg) {
   if ((x = /^tt_([ha])_(ov|un)$/.exec(k))) return ou(x[1] === 'h' ? hs : as, line(`tt_${x[1]}`), x[2] === 'ov');
   if ((x = /^p1_([hda])$/.exec(k))) return three(per(H, 1), per(A, 1), x[1]);
   if (k === 'p1_ov' || k === 'p1_un') return per(H, 1) == null || per(A, 1) == null ? null : ou(per(H, 1) + per(A, 1), line('p1_total'), k === 'p1_ov');
-  if ((x = /^(co|cd)_(ov|un)$/.exec(k))) { if (!H?.ts || !A?.ts) return null; const f = x[1] === 'co' ? cornersOf : cardsOf; return ou(f(H.ts) + f(A.ts), line(x[1]), x[2] === 'ov'); }
-  if ((x = /^(co|cd)_([hda])$/.exec(k))) { if (!H?.ts || !A?.ts) return null; const f = x[1] === 'co' ? cornersOf : cardsOf; return three(f(H.ts), f(A.ts), x[2]); }
-  if ((x = /^(co|cd)_([ha])_(ov|un)$/.exec(k))) { const b = x[2] === 'h' ? H : A; if (!b?.ts) return null; return ou((x[1] === 'co' ? cornersOf : cardsOf)(b.ts), line(`${x[1]}_${x[2]}`), x[3] === 'ov'); }
+  const tsv = (b, sk) => b?.ts?.[sk] ?? null;
+  if ((x = /^(co|cd|sh|sot|fo|of|tk|sv|ht|bk|pim|reb|ast|tpm|to|stl|blk|yds|pyd|ryd|fd)_(ov|un)$/.exec(k))) { const a = tsv(H, x[1]), b = tsv(A, x[1]); return a == null || b == null ? null : ou(a + b, line(x[1]), x[2] === 'ov'); }
+  if ((x = /^(co|cd|sh|sot|fo|of|tk|sv|ht|bk|pim|reb|ast|tpm|to|stl|blk|yds|pyd|ryd|fd)_([hda])$/.exec(k))) { const a = tsv(H, x[1]), b = tsv(A, x[1]); return m.markets.some(q => q.key === `${x[1]}_d`) ? three(a, b, x[2]) : two(a, b, x[2]); }
+  if ((x = /^(co|cd|sh|sot|fo|of|tk|sv|ht|bk|pim|reb|ast|tpm|to|stl|blk|yds|pyd|ryd|fd)_([ha])_(ov|un)$/.exec(k))) return ou(tsv(x[2] === 'h' ? H : A, x[1]), line(`${x[1]}_${x[2]}`), x[3] === 'ov');
   if (k === 'sp_h' || k === 'sp_a') { const v = mar + line('spread'); return v === 0 ? null : (k === 'sp_h') === (v > 0); }
   if ((x = /^asp_([ha])_(-?[\d.]+)$/.exec(k))) { const v = mar + +x[2]; return v === 0 ? null : (x[1] === 'h') === (v > 0); }
   if ((x = /^a(ov|un)_(-?[\d.]+)$/.exec(k))) return ou(tot, +x[2], x[1] === 'ov');
@@ -295,4 +391,4 @@ function settle(k, m, snap, cfg) {
   return null;
 }
 
-module.exports = { get, pool, collect, scoreOf, amToDec, num, loadGames, summaryData, extractOdds, extractBox, profile, missingShare, goalieFactor, availFromBox, startingGoalie, countInputs, cornersOf, cardsOf, playerStats, snapshots, settle, WINDOW };
+module.exports = { get, pool, collect, scoreOf, amToDec, num, loadGames, loadCupGames, summaryData, extractOdds, extractBox, profile, missingShare, goalieFactor, availFromBox, startingGoalie, countInputs, playerStats, propActual, statVal, strengths, snapshots, settle, WINDOW };

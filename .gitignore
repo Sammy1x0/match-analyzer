@@ -3,3 +3,7 @@
 node_modules/
 backtest-results-before-tuning.json
 tuned.json
+prefetch.log
+tune.log
+backtest.log
+backtest.err

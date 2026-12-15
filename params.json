@@ -5,23 +5,117 @@
     "p1": {
       "share": 0.432
     },
-    "corners": {
-      "homeF": 1.12,
-      "awayF": 0.88,
-      "prior": 16,
-      "disp": 1.35
+    "stats": {
+      "co": {
+        "homeF": 1.12,
+        "awayF": 0.88,
+        "prior": 16,
+        "disp": 1.49
+      },
+      "cd": {
+        "homeF": 0.929,
+        "awayF": 1.071,
+        "prior": 32,
+        "disp": 1
+      },
+      "sh": {
+        "homeF": 1.112,
+        "awayF": 0.888,
+        "prior": 8,
+        "disp": 1.69
+      },
+      "sot": {
+        "homeF": 1.11,
+        "awayF": 0.89,
+        "prior": 8,
+        "disp": 1.14
+      },
+      "fo": {
+        "homeF": 0.985,
+        "awayF": 1.015,
+        "prior": 8,
+        "disp": 1.02
+      },
+      "of": {
+        "homeF": 1.049,
+        "awayF": 0.951,
+        "prior": 8,
+        "disp": 1.18
+      },
+      "tk": {
+        "homeF": 0.989,
+        "awayF": 1.011,
+        "prior": 8,
+        "disp": 1.38
+      },
+      "sv": {
+        "homeF": 0.89,
+        "awayF": 1.11,
+        "prior": 16,
+        "disp": 1.21
+      }
     },
-    "cards": {
-      "homeF": 0.929,
-      "awayF": 1.071,
-      "prior": 32,
-      "disp": 1
+    "propMean": {
+      "cd": 0.671,
+      "sv": 1.01,
+      "a": 0.6,
+      "fc": 0.925,
+      "sh": 0.936,
+      "sot": 0.841,
+      "g": 0.659
+    },
+    "propDisp": {
+      "sh": 0.4,
+      "sot": 0.4,
+      "g": 0.85,
+      "a": 1.25,
+      "fc": 0.4,
+      "cd": 0.4,
+      "sv": 0.7
     }
   },
   "basketball": {
     "injuryPts": 25,
     "injuryRamp": 60,
     "restPts": 1,
+    "stats": {
+      "reb": {
+        "homeF": 1.001,
+        "awayF": 0.999,
+        "prior": 8,
+        "disp": 1
+      },
+      "ast": {
+        "homeF": 1.01,
+        "awayF": 0.99,
+        "prior": 8,
+        "disp": 1
+      },
+      "tpm": {
+        "homeF": 1.016,
+        "awayF": 0.984,
+        "prior": 8,
+        "disp": 1.02
+      },
+      "to": {
+        "homeF": 0.996,
+        "awayF": 1.004,
+        "prior": 8,
+        "disp": 1.01
+      },
+      "stl": {
+        "homeF": 0.996,
+        "awayF": 1.004,
+        "prior": 16,
+        "disp": 1.09
+      },
+      "blk": {
+        "homeF": 1.032,
+        "awayF": 0.968,
+        "prior": 16,
+        "disp": 1.15
+      }
+    },
     "sdTeam": 11.8,
     "h1": {
       "marginShare": 0.604,
@@ -35,11 +129,62 @@
       "sdMargin": 8.3,
       "sdTotal": 8.3
     },
-    "propDisp": 1
+    "propMean": {
+      "pts": 1.003,
+      "reb": 0.996,
+      "ast": 1.001,
+      "tpm": 0.991,
+      "stl": 0.965,
+      "blk": 0.897,
+      "to": 0.986,
+      "pra": 1.002
+    },
+    "propDisp": {
+      "pts": 0.4,
+      "reb": 0.55,
+      "ast": 0.55,
+      "tpm": 0.55,
+      "stl": 0.4,
+      "blk": 0.4,
+      "to": 0.55,
+      "pra": 0.4
+    }
   },
   "football": {
     "injuryPts": 4,
     "injuryRamp": 0,
+    "stats": {
+      "yds": {
+        "homeF": 1.016,
+        "awayF": 0.984,
+        "prior": 4,
+        "disp": 18.85
+      },
+      "pyd": {
+        "homeF": 1.011,
+        "awayF": 0.989,
+        "prior": 4,
+        "disp": 22.48
+      },
+      "ryd": {
+        "homeF": 1.023,
+        "awayF": 0.977,
+        "prior": 16,
+        "disp": 21.29
+      },
+      "fd": {
+        "homeF": 1.025,
+        "awayF": 0.975,
+        "prior": 8,
+        "disp": 1.26
+      },
+      "to": {
+        "homeF": 0.962,
+        "awayF": 1.038,
+        "prior": 64,
+        "disp": 1.13
+      }
+    },
     "sdTeam": 9.3,
     "h1": {
       "marginShare": 0.517,
@@ -52,6 +197,24 @@
       "totalShare": 0.194,
       "sdMargin": 6.1,
       "sdTotal": 6
+    },
+    "propMean": {
+      "pyd": 0.989,
+      "ptd": 0.984,
+      "cmp": 0.973,
+      "ryd": 1.005,
+      "rec": 0.966,
+      "recyd": 0.965,
+      "td": 0.799
+    },
+    "propDisp": {
+      "pyd": 4,
+      "ptd": 0.4,
+      "cmp": 0.4,
+      "ryd": 0.4,
+      "rec": 1,
+      "recyd": 0.4,
+      "td": 0.4
     }
   },
   "hockey": {
@@ -61,6 +224,46 @@
     "restK": 0.04,
     "p1": {
       "share": 0.284
+    },
+    "stats": {
+      "sh": {
+        "homeF": 1.017,
+        "awayF": 0.983,
+        "prior": 8,
+        "disp": 1.3
+      },
+      "ht": {
+        "homeF": 1.021,
+        "awayF": 0.979,
+        "prior": 8,
+        "disp": 1.42
+      },
+      "bk": {
+        "homeF": 0.99,
+        "awayF": 1.01,
+        "prior": 16,
+        "disp": 1.38
+      },
+      "pim": {
+        "homeF": 0.965,
+        "awayF": 1.035,
+        "prior": 32,
+        "disp": 6.43
+      }
+    },
+    "propMean": {
+      "sv": 0.992,
+      "sog": 0.979,
+      "pts": 0.94,
+      "a": 0.914,
+      "g": 0.832
+    },
+    "propDisp": {
+      "sog": 0.4,
+      "pts": 0.4,
+      "g": 0.4,
+      "a": 0.4,
+      "sv": 1.25
     }
   }
 }

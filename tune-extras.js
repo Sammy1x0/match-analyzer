@@ -1,5 +1,5 @@
-// Measures the settings for player availability, rest, corners, bookings, halves/quarters
-// and player props on LAST season's games, and writes them to params.json (which model.js
+// Measures the settings for player availability, rest, team stat markets (corners, shots,
+// rebounds, yards…), halves/quarters and player props on LAST season's games, and writes them to params.json (which model.js
 // loads). This season is left untouched so backtest.js stays a fair test.
 // Run: node tune-extras.js
 const fs = require('fs');
@@ -7,7 +7,7 @@ const path = require('path');
 const lib = require('./lib');
 const model = require('./model');
 
-const LEAGUES = { soccer: ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1'], basketball: ['nba'], football: ['nfl'], hockey: ['nhl'] };
+const { TUNE: LEAGUES } = require('./competitions');
 const cart = obj => Object.entries(obj).reduce((acc, [k, vs]) => acc.flatMap(a => vs.map(v => ({ ...a, [k]: v }))), [{}]);
 const LN = p => -Math.log(Math.max(p, 1e-9));
 
@@ -42,7 +42,7 @@ function marketsLL(sport, snaps, cfg, keys, extra = () => ({})) {
   for (const [sport, keys] of Object.entries(LEAGUES)) {
     const base = model.SPORTS[sport];
     const train = [];
-    for (const k of keys) train.push(...await lib.snapshots(k, sport, base, 'prev', m => process.stderr.write(m + '\n')));
+    for (const k of keys) train.push(...await lib.snapshots({ key: k, sport }, base, 'prev', m => process.stderr.write(m + '\n')));
     const P = (params[sport] = {});
     console.log(`\n=== ${sport}: ${train.length} games from last season, ${train.filter(s => s.avail).length} with player records ===`);
 
@@ -69,23 +69,27 @@ function marketsLL(sport, snaps, cfg, keys, extra = () => ({})) {
       for (const s of withBox) { const a = s.box.home.per, b = s.box.away.per; if (!a?.length || !b?.length) continue; p1 += a[0] + b[0]; all += s.g.hs + s.g.as; }
       if (all) { P.p1 = { share: +(p1 / all).toFixed(3) }; cfg = { ...cfg, p1: { ...base.p1, ...P.p1 } }; console.log('first-period share of goals:', P.p1.share); }
     }
-    if (sport === 'soccer') {
-      // 3. Corners and bookings
-      for (const [kind, prefix, fn] of [['corners', 'co', lib.cornersOf], ['cards', 'cd', lib.cardsOf]]) {
-        const has = train.filter(s => s.counts && s.box?.home.ts && s.box?.away.ts);
-        const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
-        const mh = mean(has.map(s => fn(s.box.home.ts))), ma = mean(has.map(s => fn(s.box.away.ts))), avg = (mh + ma) / 2;
-        const fixed = { homeF: +(mh / avg).toFixed(3), awayF: +(ma / avg).toFixed(3) };
-        const keysK = [`${prefix}_ov`, `${prefix}_un`, `${prefix}_h`, `${prefix}_d`, `${prefix}_a`, `${prefix}_h_ov`, `${prefix}_h_un`, `${prefix}_a_ov`, `${prefix}_a_un`];
-        let b = null;
-        for (const g of cart({ prior: [4, 8, 16, 32, 64], disp: [1, 1.1, 1.2, 1.35, 1.5] })) {
-          const r = marketsLL(sport, has, { ...cfg, [kind]: { ...fixed, ...g } }, keysK, s => ({ counts: s.counts }));
-          if (!b || r.ll < b.ll) b = { ...r, g };
+    // 3. Team stat markets: home/away tilt, how cautious the team rates are, and the real spread
+    P.stats = {};
+    for (const [k, name] of model.STATS[sport]) {
+      const has = train.filter(s => s.counts?.[k] && s.box?.home.ts?.[k] != null && s.box?.away.ts?.[k] != null);
+      if (has.length < 100) { console.log(`${name}: too few games (${has.length}), left at defaults`); continue; }
+      const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+      const mh = mean(has.map(s => s.box.home.ts[k])), ma = mean(has.map(s => s.box.away.ts[k])), avg = (mh + ma) / 2;
+      const fixed = { homeF: +(mh / avg).toFixed(3), awayF: +(ma / avg).toFixed(3) };
+      let b = null;
+      for (const prior of [4, 8, 16, 32, 64]) {
+        let sse = 0, sp = 0;
+        for (const s of has) {
+          const m = model.run(sport, s.home, s.away, s.avg, { cfg: { ...cfg, stats: { [k]: { ...fixed, prior, disp: 1 } } }, counts: { [k]: s.counts[k] } });
+          const e = m.stats[k]; sse += (s.box.home.ts[k] - e.home) ** 2 + (s.box.away.ts[k] - e.away) ** 2; sp += e.home + e.away;
         }
-        P[kind] = { ...fixed, ...b.g }; cfg = { ...cfg, [kind]: P[kind] };
-        console.log(`${kind}: ${JSON.stringify(P[kind])}  (${has.length} games, average ${(mh + ma).toFixed(2)} per game)`);
+        if (!b || sse < b.sse) b = { sse, prior, disp: +Math.max(1, sse / sp).toFixed(2) };
       }
+      P.stats[k] = { ...fixed, prior: b.prior, disp: b.disp };
+      console.log(`${name}: ${JSON.stringify(P.stats[k])}  (${has.length} games, average ${(mh + ma).toFixed(1)} per game)`);
     }
+    cfg = { ...cfg, stats: P.stats };
     if (base.type === 'normal') {
       // 4. Halves, quarters and team totals: shares and real spread around the model's numbers
       const acc = { h1: { mm: 0, pp: 0, at: 0, pt: 0, rows: [] }, q1: { mm: 0, pp: 0, at: 0, pt: 0, rows: [] } };
@@ -109,25 +113,21 @@ function marketsLL(sport, snaps, cfg, keys, extra = () => ({})) {
       cfg = { ...cfg, sdTeam: P.sdTeam, h1: P.h1, q1: P.q1 };
       console.log('team-total spread:', P.sdTeam, '| 1st half:', JSON.stringify(P.h1), '| 1st quarter:', JSON.stringify(P.q1));
     }
-    if (sport === 'basketball') {
-      // 5. Player props: how much wider real stat lines are than the simple count model
-      let b = null;
-      for (const propDisp of [1, 1.1, 1.25, 1.4, 1.6, 1.8]) {
-        let n = 0, ll = 0;
-        for (const s of withBox) {
-          if (!s.props) continue;
-          const m = model.run(sport, s.home, s.away, s.avg, { cfg: { ...cfg, propDisp }, avail: s.avail || undefined, props: s.props });
-          for (const p of m.props) {
-            const pl = s.box[p.side].players.find(x => x.id === p.playerId); if (!pl) continue;
-            const v = pl[{ Points: 'pts', Rebounds: 'reb', Assists: 'ast', '3-pointers made': 'tpm' }[p.stat]];
-            if (v === p.line) continue;
-            ll += LN(v > p.line ? p.pOver : p.pUnder); n++;
-          }
-        }
-        if (!b || ll / n < b.ll) b = { ll: ll / n, n, propDisp };
+    // 5. Player props, per stat: is the recent average too high or low, and how much wider
+    //    real stat lines are than the simple count model
+    {
+      const pass = (c, each) => { for (const s of withBox) { const m = model.run(sport, s.home, s.away, s.avg, { cfg: c, avail: s.avail || undefined, props: s.props }); for (const p of m.props || []) { const v = lib.propActual(sport, s.box[p.side], p); if (v != null) each(p, v); } } };
+      const tot = {};
+      pass({ ...cfg, propDisp: 1, propMean: {} }, (p, v) => { const t = (tot[p.sk] ||= { a: 0, m: 0, n: 0 }); t.a += v; t.m += p.mean; t.n++; });
+      P.propMean = {}; P.propDisp = {};
+      for (const [sk, t] of Object.entries(tot)) if (t.n >= 200) P.propMean[sk] = +Math.max(0.6, Math.min(1.2, t.a / t.m)).toFixed(3);
+      const best = {};
+      for (const mult of [0.4, 0.55, 0.7, 0.85, 1, 1.25, 1.5, 2, 2.5, 3, 4]) {
+        const acc = {};
+        pass({ ...cfg, propDisp: mult, propMean: P.propMean }, (p, v) => { if (v === p.line) return; const t = (acc[p.sk] ||= { ll: 0, n: 0 }); t.ll += LN(v > p.line ? p.pOver : p.pUnder); t.n++; });
+        for (const [sk, t] of Object.entries(acc)) if (t.n >= 200 && (!best[sk] || t.ll / t.n < best[sk].ll)) best[sk] = { ll: t.ll / t.n, n: t.n, mult };
       }
-      P.propDisp = b.propDisp;
-      console.log(`player props: extra spread ${b.propDisp} (log loss ${b.ll.toFixed(4)} over ${b.n} player lines; a coin flip scores 0.6931)`);
+      for (const [sk, label] of model.PROPS[sport]) if (best[sk]) { P.propDisp[sk] = best[sk].mult; console.log(`prop ${label}: average x${P.propMean[sk] ?? 1}, spread x${best[sk].mult}  (log loss ${best[sk].ll.toFixed(4)} over ${best[sk].n} lines; a coin flip scores 0.6931)`); }
     }
   }
   fs.writeFileSync(path.join(__dirname, 'params.json'), JSON.stringify(params, null, 2));

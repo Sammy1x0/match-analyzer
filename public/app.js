@@ -7,7 +7,8 @@ const getJSON = async u => { const r = await fetch(u); if (!r.ok) throw new Erro
 const FEED = 'https://site.api.espn.com/apis/site/v2/sports/';
 const DAY = 86400000;
 
-let index = null, L = null, teamMap = new Map();
+let index = null, L = null, teamMap = new Map(), FX = [], fxDay = null;
+const dayKey = d => new Date(d).toDateString();
 // Per-match state. avail: teamId -> playerId -> 0..1. set: ids the user changed by hand.
 let S = null;
 
@@ -23,7 +24,14 @@ const amToDec = am => { am = parseFloat(am); return Number.isFinite(am) && am !=
 async function init() {
   index = await getJSON('data/index.json');
   Model.applyParams(index.params);
-  $('#league').innerHTML = index.leagues.map(l => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join('');
+  const grp = (label, f) => { const o = index.leagues.filter(f).map(l => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join(''); return o ? `<optgroup label="${label}">${o}</optgroup>` : ''; };
+  const groups = () => grp('Soccer leagues', l => l.sport === 'soccer' && !l.cup) + grp('Soccer cups', l => l.cup) + grp('Basketball, American football, hockey', l => l.sport !== 'soccer');
+  $('#league').innerHTML = groups();
+  FX = (await getJSON('data/fixtures.json').catch(() => [])).filter(f => new Date(f.d) > Date.now() - 3 * 3600000);
+  const have = new Set(FX.map(f => f.c));
+  $('#fcomp').innerHTML = '<option value="">All competitions</option>' + grp('Soccer leagues', l => l.sport === 'soccer' && !l.cup && have.has(l.key)) + grp('Soccer cups', l => l.cup && have.has(l.key)) + grp('Basketball, American football, hockey', l => l.sport !== 'soccer' && have.has(l.key));
+  $('#fcomp').addEventListener('change', () => { fxDay = null; renderFixtures(); });
+  renderFixtures();
   $('#league').addEventListener('change', loadLeague);
   $('#go').addEventListener('click', () => startMatch());
   $('#updated').textContent = 'Team data updated ' + new Date(index.generated).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -32,23 +40,45 @@ async function init() {
 
 async function loadLeague() {
   const key = $('#league').value;
-  $('#out').innerHTML = ''; $('#fixtures').innerHTML = '<span class="muted">Loading…</span>';
+  $('#out').innerHTML = '';
   const data = await getJSON(`data/${key}.json`);
   if (key !== $('#league').value) return;
   L = data; teamMap = new Map(L.teams.map(t => [t.id, t]));
   const opts = L.teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
   $('#home').innerHTML = opts; $('#away').innerHTML = opts;
   if (L.teams.length > 1) $('#away').selectedIndex = 1;
-  const box = $('#fixtures'), now = Date.now();
-  const fx = L.fixtures.filter(f => new Date(f.d) > now - 3 * 3600000 && teamMap.has(f.h) && teamMap.has(f.a));
-  box.innerHTML = fx.length ? '' : '<span class="muted">No fixtures listed in the next week. Pick any two teams above.</span>';
-  fx.forEach(f => {
-    const b = document.createElement('button'); b.className = 'fx';
-    const when = new Date(f.d).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    b.innerHTML = `${esc(teamMap.get(f.h).abbr || teamMap.get(f.h).name)} v ${esc(teamMap.get(f.a).abbr || teamMap.get(f.a).name)}<small>${esc(when)}</small>`;
-    b.addEventListener('click', () => { $('#home').value = f.h; $('#away').value = f.a; $('#neutral').checked = f.neutral; startMatch(); });
-    box.appendChild(b);
-  });
+}
+
+// ---------- Fixture list: every competition, by day ----------
+function renderFixtures() {
+  const comp = $('#fcomp').value, list = FX.filter(f => !comp || f.c === comp);
+  const days = [...new Set(list.map(f => dayKey(f.d)))].slice(0, comp ? 12 : 8);
+  if (!days.includes(fxDay)) fxDay = days[0] || null;
+  const today = dayKey(Date.now()), tomorrow = dayKey(Date.now() + DAY);
+  $('#days').innerHTML = days.map(d => `<button data-day="${esc(d)}" class="${d === fxDay ? 'on' : ''}">${d === today ? 'Today' : d === tomorrow ? 'Tomorrow' : esc(new Date(d).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }))}</button>`).join('');
+  document.querySelectorAll('#days button').forEach(b => b.addEventListener('click', () => { fxDay = b.dataset.day; renderFixtures(); }));
+  const box = $('#fxlist'); box.innerHTML = '';
+  if (!days.length) { box.innerHTML = '<span class="muted">No fixtures listed for the coming days. Use "Any two teams" below.</span>'; return; }
+  for (const l of index.leagues) {
+    const rows = list.filter(f => f.c === l.key && dayKey(f.d) === fxDay); if (!rows.length) continue;
+    const hd = document.createElement('div'); hd.className = 'fxc'; hd.textContent = l.name; box.appendChild(hd);
+    for (const f of rows) {
+      const b = document.createElement('button'); b.className = 'fxr';
+      b.innerHTML = `<time>${esc(new Date(f.d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</time><span>${esc(f.hn)} <span class="muted">v</span> ${esc(f.an)}</span>`;
+      b.addEventListener('click', () => { document.querySelectorAll('.fxr.on').forEach(x => x.classList.remove('on')); b.classList.add('on'); openFixture(f); });
+      box.appendChild(b);
+    }
+  }
+}
+async function openFixture(f) {
+  $('#out').innerHTML = '<div class="card muted">Loading…</div>';
+  $('#out').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  try {
+    if (!L || L.key !== f.c) { $('#league').value = f.c; await loadLeague(); }
+    if (!teamMap.has(f.h) || !teamMap.has(f.a)) throw new Error('This match is not in the data yet. It will appear after the next data refresh.');
+    $('#home').value = f.h; $('#away').value = f.a; $('#neutral').checked = !!f.n;
+    await startMatch();
+  } catch (e) { $('#out').innerHTML = `<div class="card err">${esc(e.message)}</div>`; }
 }
 
 // ---------- Live data for one match: bookmaker lines, injuries, announced line-ups ----------
@@ -122,15 +152,20 @@ function compute() {
   const H = teamMap.get(S.homeId), A = teamMap.get(S.awayId);
   const matchDate = S.soon ? new Date(S.fixture.d) : new Date();
   const dH = derive(H, matchDate), dA = derive(A, matchDate);
-  const input = (t, d) => ({ name: t.name, gp: t.gp, pf: t.pf, pa: t.pa, recent: { n: d.recent.n, gf: d.recent.gf, ga: d.recent.ga } });
+  const input = (t, d) => ({ name: t.name, gp: t.gp, pf: t.pf, pa: t.pa, recent: { n: d.recent.n, gf: d.recent.gf, ga: d.recent.ga }, ...(L.cup ? { avg: t.avg, k: t.k } : {}) });
+  const baseAvg = L.cup ? (H.avg + A.avg) / 2 : L.leagueAvg;
   const side = (t, d) => ({ missing: Model.missingShare(t.profile, S.avail[t.id]), goalieFactor: Model.goalieFactor(t.profile, S.goalie[t.id]), b2b: d.b2b });
   const opts = { neutral: S.neutral, lines: S.lines, avail: { home: side(H, dH), away: side(A, dA) } };
-  if (L.sport === 'soccer' && L.countsAvg && H.counts?.corners.n >= 4 && A.counts?.corners.n >= 4) {
-    opts.counts = { corners: { home: H.counts.corners, away: A.counts.corners, avg: L.countsAvg.corners }, cards: { home: H.counts.cards, away: A.counts.cards, avg: L.countsAvg.cards } };
+  opts.counts = {};
+  for (const [k] of Model.STATS[L.sport]) {
+    const ch = H.counts?.[k], ca = A.counts?.[k], ah = L.cup ? H.savg?.[k] : L.statsAvg?.[k], aa = L.cup ? A.savg?.[k] : L.statsAvg?.[k];
+    if (ch?.n >= 4 && ca?.n >= 4 && ah && aa) opts.counts[k] = { home: { ...ch, avg: ah }, away: { ...ca, avg: aa }, avg: (ah + aa) / 2 };
   }
-  if (H.props || A.props) { const ok = t => (t.props || []).filter(p => (S.avail[t.id][p.id] ?? 1) >= 0.5); opts.props = { home: ok(H), away: ok(A) }; }
-  const m = Model.run(L.sport, input(H, dH), input(A, dA), L.leagueAvg, opts);
-  S.r = { H, A, dH, dA, m, avail: opts.avail };
+  // Props only for players marked available; a goalie's saves only if he is the chosen starter.
+  const ok = t => (t.props || []).filter(p => (p.goalie ? p.id === S.goalie[t.id] : (S.avail[t.id][p.id] ?? 1) >= 0.5));
+  if (H.props?.length || A.props?.length) opts.props = { home: ok(H), away: ok(A) };
+  const m = Model.run(L.sport, input(H, dH), input(A, dA), baseAvg, opts);
+  S.r = { H, A, dH, dA, m, avail: opts.avail, baseAvg };
   render();
 }
 
@@ -165,7 +200,9 @@ function reasons() {
   if (Math.abs(m.expHome - m.base.home) + Math.abs(m.expAway - m.base.away) >= (L.type === 'poisson' ? 0.04 : 0.4)) out.push(`Availability and rest move the expected score from ${f(m.base.home)}–${f(m.base.away)} to ${f(m.expHome)}–${f(m.expAway)}.`);
   const h2h = H.played.filter(g => g.o === A.id);
   if (h2h.length) out.push(`This season's meetings: ${h2h.map(g => `${H.name} ${g.gf}-${g.ga} ${A.name} (${g.ha === 'h' ? 'home' : 'away'})`).join('; ')}.`);
-  if (m.corners) out.push(`Corners: expect about ${m.corners.home.toFixed(1)} for ${H.name} and ${m.corners.away.toFixed(1)} for ${A.name} (${m.corners.total.toFixed(1)} in total). Bookings: about ${m.cards.home.toFixed(1)} and ${m.cards.away.toFixed(1)} cards (${m.cards.total.toFixed(1)} in total).`);
+  if (L.cup && H.lg !== A.lg) out.push(`Different leagues: ${H.name} are rated from ${H.lgName}, ${A.name} from ${A.lgName}; the gap between the leagues is measured from past meetings between their clubs.`);
+  const sl = Model.STATS[L.sport].filter(d => m.stats?.[d[0]]).map(d => { const x = m.stats[d[0]], dd = x.total > 40 ? 0 : 1; return `${d[1]} ${x.home.toFixed(dd)} v ${x.away.toFixed(dd)}`; });
+  if (sl.length) out.push(`Expected team numbers (${H.name} v ${A.name}): ${sl.join('; ')}.`);
   const minGp = Math.min(H.gp, A.gp);
   if (minGp < cfg.minGames * 1.5) out.push(`Small sample: only ${minGp} games played by one side, so the ratings lean heavily on the league average.`);
 
@@ -178,12 +215,12 @@ function reasons() {
 
 // ---------- Rendering ----------
 const CATS = [
-  ['Corners', /corners/i], ['Bookings', /bookings/i], ['Correct score', /^Correct score/], ['Halves and periods', /^1st /],
+  ['Correct score', /^Correct score/], ['Halves and periods', /^1st /],
   ['Main', /^(Match result|Moneyline|Double chance|Draw no bet|Point spread|Total (goals|points)$|Regulation|Both teams)/],
   ['More options', /./],
 ];
-const catOf = g => CATS.find(c => c[1].test(g))[0];
-const CAT_ORDER = ['Main', 'More options', 'Halves and periods', 'Correct score', 'Corners', 'Bookings'];
+const catOf = g => S.r.m.groups[g].cat || CATS.find(c => c[1].test(g))[0];
+const CAT_ORDER = ['Main', 'More options', 'Halves and periods', 'Correct score', 'Corners', 'Bookings', 'Shots', 'Fouls, offsides, tackles, saves', 'Team stats'];
 const family = g => { const { H, A } = S.r; for (const t of [H, A]) if (g.startsWith(t.name + ' ')) return 'Team ' + g.slice(t.name.length + 1); return g; };
 
 function render() {
@@ -214,7 +251,7 @@ function render() {
   for (const k of m.markets) (byGroup[k.group] ||= []).push(k);
   const picks = [];
   for (const [g, rows] of Object.entries(byGroup)) if (m.groups[g].pick) { const p = rows.reduce((b, r) => (r.prob > b.prob ? r : b)); p.isPick = true; picks.push({ g, label: p.label, prob: p.prob, fam: track?.families[family(g)] }); }
-  for (const p of m.props || []) { const over = p.pOver >= p.pUnder; picks.push({ g: `${p.player} ${p.stat.toLowerCase()}`, label: `${over ? 'Over' : 'Under'} ${p.line}`, prob: Math.max(p.pOver, p.pUnder), fam: track?.families[`Player ${p.stat.toLowerCase()}`] }); }
+  for (const p of m.props || []) { const over = p.pOver >= p.pUnder; picks.push({ g: `${p.player}: ${p.stat.replace(/ \(.*/, '').toLowerCase()}`, label: `${over ? 'Over' : 'Under'} ${p.line}`, prob: Math.max(p.pOver, p.pUnder), fam: track?.families[`Player: ${p.stat}`] }); }
   picks.sort((a, b) => b.prob - a.prob);
   const top = picks.filter(p => p.prob >= 0.55).slice(0, 12);
   html += `<div class="card"><h2>Model's most confident picks</h2>
@@ -257,19 +294,19 @@ function render() {
       <div class="scroll"><table class="mk"><thead><tr><th>Outcome</th><th>Model</th><th class="hide-s">Fair odds</th><th>Your odds</th><th class="hide-s">Implied</th><th>Edge</th></tr></thead><tbody>${rowsHtml}</tbody></table></div></details>`;
   }
   if (m.props?.length) {
-    const prow = p => { const over = p.pOver >= p.pUnder; return `<tr data-prop="${esc(p.key)}"><td>${esc(p.player)} <span class="muted">${esc(p.stat)}</span></td><td>${p.mean.toFixed(1)}</td>
+    const prow = p => { const over = p.pOver >= p.pUnder; return `<tr data-prop="${esc(p.key)}"><td>${esc(p.player)} <span class="muted">${esc(p.stat.replace(/ \(.*/, ""))}</span></td><td>${p.mean.toFixed(p.mean < 10 ? 2 : 1)}</td>
       <td><input type="number" step="0.5" data-line="${esc(p.key)}" value="${p.line}" style="width:68px"></td>
       <td data-key="${esc(p.key)}_o" data-prob="${p.pOver}">${pct(p.pOver)}${over ? '<span class="tag pick">PICK</span>' : ''}<br><input class="odds" type="text" inputmode="decimal" placeholder="odds" value="${S.odds[p.key + '_o'] ?? ''}" aria-label="Over odds"><span class="edge flat"></span></td>
       <td data-key="${esc(p.key)}_u" data-prob="${p.pUnder}">${pct(p.pUnder)}${!over ? '<span class="tag pick">PICK</span>' : ''}<br><input class="odds" type="text" inputmode="decimal" placeholder="odds" value="${S.odds[p.key + '_u'] ?? ''}" aria-label="Under odds"><span class="edge flat"></span></td></tr>`; };
     const sec = (t, side) => `<tr class="grp"><td colspan="5">${esc(t.name)}</td></tr>` + m.props.filter(p => p.side === side).map(prow).join('');
     mk += `<details data-cat="Player props" ${S.open['Player props'] ? 'open' : ''}><summary>Player props <span class="muted">${m.props.length} lines</span></summary>
-      <p class="note">Projection = the player's average over recent games, scaled to how the team is expected to score. It does not yet shift a missing team-mate's shots to others.</p>
+      <p class="note">Projection = the player's average over recent games, scaled to how the team is expected to score. ${soccer ? 'Soccer lines assume the player starts. ' : ''}It does not shift a missing team-mate's share to others.</p>
       <div class="scroll"><table class="mk props"><thead><tr><th>Player</th><th>Proj.</th><th>Line</th><th>Over</th><th>Under</th></tr></thead><tbody>${sec(H, 'home')}${sec(A, 'away')}</tbody></table></div></details>`;
   }
   html += `<div class="card"><h2>All markets: model vs bookmaker</h2>
     <p class="note" style="margin-top:-4px">${S.live?.provider ? `Main lines prefilled from ${esc(S.live.provider)}; overwrite with your bookmaker's prices.` : 'Type your bookmaker\'s odds (decimal like 2.10, or American like +110) to see where the model disagrees.'} Change any line to match your bookmaker's.</p>
     ${mk}<div class="valuebox" id="value"></div>
-    ${track ? `<div class="track"><b>Track record this season (${esc(L.name)}, ${track.games} games replayed):</b> the model picked the right result ${pct(track.modelHit)} of the time; the bookmaker's favourite won ${pct(track.marketHit)}. Betting every spot where the model was at least 5% above the odds returned <b style="color:${track.roi >= 0 ? 'var(--good)' : 'var(--bad)'}">${track.roi >= 0 ? '+' : ''}${(track.roi * 100).toFixed(1)}%</b> per unit staked over ${track.bets} bets.</div>` : '<div class="track">This league has not been backtested, so there is no track record for these picks.</div>'}
+    ${track && track.games ? `<div class="track"><b>Track record this season (${esc(L.name)}, ${track.games} games replayed):</b> the model picked the right result ${pct(track.modelHit)} of the time; the bookmaker's favourite won ${pct(track.marketHit)}.${track.bets ? ` Betting every spot where the model was at least 5% above the odds returned <b style="color:${track.roi >= 0 ? 'var(--good)' : 'var(--bad)'}">${track.roi >= 0 ? '+' : ''}${(track.roi * 100).toFixed(1)}%</b> per unit staked over ${track.bets} bets.` : ''}${track.games < 60 ? ' That is a small sample, so read it loosely.' : ''}</div>` : '<div class="track">Too few games in this competition to replay yet, so there is no track record for these picks.</div>'}
   </div>`;
 
   // Comparison
@@ -281,16 +318,16 @@ function render() {
   else c += cmp('Net rating (for minus against)', m.ratings.home.net, m.ratings.away.net, hi);
   c += cmp(`Last ${L.recentN} record`, split(dH.recent), split(dA.recent)) + cmp(`Last ${L.recentN}: for / game`, per(dH.recent, 'gf'), per(dA.recent, 'gf'), hi) + cmp(`Last ${L.recentN}: against / game`, per(dH.recent, 'ga'), per(dA.recent, 'ga'), lo);
   c += cmp('Home record', split(dH.homeSplit), split(dA.homeSplit)) + cmp('Away record', split(dH.awaySplit), split(dA.awaySplit));
-  if (H.counts && A.counts) { const r = (t, k, s) => (t.counts[k].n ? t.counts[k][s] / t.counts[k].n : null); c += cmp('Corners won / game', r(H, 'corners', 'f'), r(A, 'corners', 'f'), hi) + cmp('Corners conceded / game', r(H, 'corners', 'a'), r(A, 'corners', 'a'), lo) + cmp('Cards / game', r(H, 'cards', 'f'), r(A, 'cards', 'f'), lo); }
+  for (const [k, name] of Model.STATS[L.sport]) { const r = t => (t.counts?.[k]?.n ? t.counts[k].f / t.counts[k].n : null); if (r(H) != null && r(A) != null) c += cmp(`${name[0].toUpperCase() + name.slice(1)} / game`, r(H), r(A)); }
   c += cmp('Opponent strength faced', dH.sos == null ? '–' : pct(dH.sos), dA.sos == null ? '–' : pct(dA.sos)) + cmp('Days since last game', String(dH.restDays ?? '–'), String(dA.restDays ?? '–')) + cmp('Current streak', dH.streak || '–', dA.streak || '–');
-  html += `<div class="card"><h2>Head to head on the numbers</h2><table class="cmp"><thead><tr><th>${esc(H.name)}</th><th style="text-align:center">League avg ${f(L.leagueAvg)} ${esc(L.unit)}/game</th><th>${esc(A.name)}</th></tr></thead><tbody>${c}</tbody></table></div>`;
+  html += `<div class="card"><h2>Head to head on the numbers</h2><table class="cmp"><thead><tr><th>${esc(H.name)}</th><th style="text-align:center">League avg ${f(S.r.baseAvg)} ${esc(L.unit)}/game</th><th>${esc(A.name)}</th></tr></thead><tbody>${c}</tbody></table></div>`;
 
   const form = (t, d) => `<div class="card" style="margin:0"><h2>${esc(t.name)}: recent games</h2><div class="chips">${d.form.map(g => `<span class="chip ${g.res}">${g.res}</span>`).join('')}</div>
     <div class="games">${d.form.map(g => `<div><span>${esc(new Date(g.d).toLocaleDateString([], { day: 'numeric', month: 'short' }))} · ${g.ha === 'h' ? 'vs' : 'at'} ${esc(g.on)}</span><b>${g.gf}–${g.ga}</b></div>`).join('') || '<span class="muted">No completed games.</span>'}</div></div>`;
   html += `<div class="two" style="margin-bottom:16px">${form(H, dH)}${form(A, dA)}</div>`;
 
-  html += `<div class="card note"><b>What the model uses:</b> this season's results, recent form, home advantage, who is available (injury report, announced line-up or your own marks), rest days${L.sport === 'hockey' ? ', the starting goalie' : ''}${L.sport === 'football' ? ', the quarterback' : ''}${soccer ? ', and each side\'s corner and card rates' : ''}.
-    <b>What no free data source provides before the game:</b> ${soccer ? 'the referee (a big factor for bookings), ' : ''}late team news, tactical changes, motivation and weather. Bookmaker prices include those, so treat an edge as a reason to look closer, not as proof. Never stake money you cannot afford to lose.</div>`;
+  html += `<div class="card note"><b>What the model uses:</b> this season's results, recent form, home advantage, who is available (injury report, announced line-up or your own marks), rest days${L.sport === 'hockey' ? ', the starting goalie' : ''}${L.sport === 'football' ? ', the quarterback' : ''}, and each side's own rates for every team and player market shown${L.cup ? '. Cup teams are rated from their league games, adjusted for the strength of their league' : ''}.
+    <b>What no free data source provides before the game:</b> ${soccer ? 'the referee (a big factor for bookings), throw-ins and goal kicks (not recorded in the feed), ' : ''}late team news, tactical changes, motivation and weather. Bookmaker prices include those, so treat an edge as a reason to look closer, not as proof. Never stake money you cannot afford to lose.</div>`;
 
   $('#out').innerHTML = html;
   window.scrollTo(0, scrollY);
