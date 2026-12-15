@@ -31,6 +31,7 @@ const LEAGUES = [
   { key: 'nba', sport: 'basketball', name: 'NBA' },
   { key: 'nfl', sport: 'football', name: 'NFL' },
   { key: 'nhl', sport: 'hockey', name: 'NHL' },
+  { key: 'mlb', sport: 'baseball', name: 'MLB' },
 ];
 const EUROPE = ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'ned.1', 'por.1', 'sco.1', 'bel.1', 'tur.1', 'gre.1', 'aut.1', 'den.1', 'nor.1', 'swe.1'];
 const CUPS = [
@@ -44,6 +45,6 @@ const CUPS = [
   { key: 'ger.dfb_pokal', sport: 'soccer', name: 'DFB-Pokal (Germany)', from: ['ger.1', 'ger.2'] },
 ];
 // Leagues with a full last season of per-game records, used to fit the model's settings.
-const TUNE = { soccer: ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1'], basketball: ['nba'], football: ['nfl'], hockey: ['nhl'] };
+const TUNE = { soccer: ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1'], basketball: ['nba'], football: ['nfl'], hockey: ['nhl'], baseball: ['mlb'] };
 
 module.exports = { LEAGUES, CUPS, TUNE, SOCCER: LEAGUES.filter(l => l.sport === 'soccer').map(l => l.key) };

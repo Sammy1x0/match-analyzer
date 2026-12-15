@@ -9477,5 +9477,183 @@
         "hit": 86
       }
     }
+  },
+  {
+    "key": "mlb",
+    "name": "MLB",
+    "sport": "baseball",
+    "cup": false,
+    "n": 2197,
+    "withPlayers": 2197,
+    "mk": {
+      "n": 2197,
+      "modelHit": 1230,
+      "baseHit": 1191,
+      "mktHit": 1268,
+      "modelLL": 1498.2733562374995,
+      "baseLL": 1505.0716496583116,
+      "mktLL": 1487.3365833828693
+    },
+    "books": {
+      "result": {
+        "bets": 977,
+        "wins": 399,
+        "profit": -49.59292719094751
+      },
+      "total": {
+        "bets": 993,
+        "wins": 496,
+        "profit": -44.06901618650349
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "booksBase": {
+      "result": {
+        "bets": 1016,
+        "wins": 406,
+        "profit": -65.26525098351638
+      },
+      "total": {
+        "bets": 1060,
+        "wins": 530,
+        "profit": -46.18684828691329
+      },
+      "spread": {
+        "bets": 0,
+        "wins": 0,
+        "profit": 0
+      }
+    },
+    "families": {
+      "Moneyline (incl. extra innings)": {
+        "n": 2197,
+        "p": 1200.520355892338,
+        "hit": 1230
+      },
+      "Result after 9 innings": {
+        "n": 2197,
+        "p": 1081.2593646731107,
+        "hit": 1125
+      },
+      "Total runs": {
+        "n": 2101,
+        "p": 1178.0056024830224,
+        "hit": 1062
+      },
+      "Team runs": {
+        "n": 4394,
+        "p": 2548.952724196009,
+        "hit": 2470
+      },
+      "1st 5 innings result": {
+        "n": 2197,
+        "p": 999.0328197193487,
+        "hit": 1043
+      },
+      "1st 5 innings runs": {
+        "n": 2197,
+        "p": 1250.3314793835684,
+        "hit": 1205
+      },
+      "Total hits": {
+        "n": 2197,
+        "p": 1159.8868967569663,
+        "hit": 1118
+      },
+      "Most hits": {
+        "n": 2197,
+        "p": 1100.82259943045,
+        "hit": 1113
+      },
+      "Team hits": {
+        "n": 4394,
+        "p": 2374.2584449798846,
+        "hit": 2325
+      },
+      "Total home runs": {
+        "n": 2197,
+        "p": 1324.7349650075123,
+        "hit": 1273
+      },
+      "Most home runs": {
+        "n": 2197,
+        "p": 851.3050026680874,
+        "hit": 822
+      },
+      "Team home runs": {
+        "n": 4394,
+        "p": 2900.426010138072,
+        "hit": 2902
+      },
+      "Total batter strikeouts": {
+        "n": 2197,
+        "p": 1159.9336406363313,
+        "hit": 1129
+      },
+      "Most batter strikeouts": {
+        "n": 2197,
+        "p": 1187.9351214171213,
+        "hit": 1204
+      },
+      "Team batter strikeouts": {
+        "n": 4394,
+        "p": 2364.566234893213,
+        "hit": 2423
+      },
+      "Total walks": {
+        "n": 2197,
+        "p": 1191.6648245575846,
+        "hit": 1245
+      },
+      "Most walks": {
+        "n": 2197,
+        "p": 1070.2071568827128,
+        "hit": 1075
+      },
+      "Team walks": {
+        "n": 4394,
+        "p": 2460.9910065727595,
+        "hit": 2554
+      },
+      "Player: Pitcher strikeouts": {
+        "n": 3674,
+        "p": 2013.8438276040044,
+        "hit": 1984
+      },
+      "Player: Pitcher hits allowed": {
+        "n": 3678,
+        "p": 2020.8584976173222,
+        "hit": 1991
+      },
+      "Player: Pitcher earned runs": {
+        "n": 3611,
+        "p": 2066.155101308033,
+        "hit": 1956
+      },
+      "Player: Hits": {
+        "n": 30633,
+        "p": 18523.682988678564,
+        "hit": 19196
+      },
+      "Player: Runs batted in": {
+        "n": 28512,
+        "p": 19469.115636022874,
+        "hit": 19658
+      },
+      "Player: Runs scored": {
+        "n": 29792,
+        "p": 18447.634089687264,
+        "hit": 17978
+      },
+      "Player: Home runs (over 0.5 = to homer)": {
+        "n": 22100,
+        "p": 19084.973655000736,
+        "hit": 19060
+      }
+    }
   }
 ]

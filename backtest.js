@@ -4,7 +4,7 @@
 // rest days, goalies/quarterbacks), and checks every market family's picks.
 // Covers every league and cup in competitions.js. Cup teams are rated from their league games.
 // Run: node backtest.js            (everything; writes backtest-results.json)
-//      node backtest.js eng.1 nba  (chosen competitions, with the per-market detail)
+//      node backtest.js eng.1 nba  (chosen competitions, with the per-market detail; updates only those in the file)
 const fs = require('fs');
 const path = require('path');
 const model = require('./model');
@@ -99,7 +99,7 @@ function report(R, detail) {
   const pc = (a, b) => (b ? (100 * a / b).toFixed(1) + '%' : 'n/a');
   const sumBooks = (Rs, which) => Rs.reduce((s, R) => { for (const b of Object.values(R[which])) { s.bets += b.bets; s.profit += b.profit; } return s; }, { bets: 0, profit: 0 });
   // One table per group, then every market family pooled across that group's competitions.
-  const groups = [['Soccer leagues', R => R.sport === 'soccer' && !R.cup], ['Soccer cups', R => R.cup], ['NBA', R => R.key === 'nba'], ['NFL', R => R.key === 'nfl'], ['NHL', R => R.key === 'nhl']];
+  const groups = [['Soccer leagues', R => R.sport === 'soccer' && !R.cup], ['Soccer cups', R => R.cup], ['NBA', R => R.key === 'nba'], ['NFL', R => R.key === 'nfl'], ['NHL', R => R.key === 'nhl'], ['MLB', R => R.key === 'mlb']];
   for (const [title, f] of groups) {
     const Rs = results.filter(f); if (!Rs.length) continue;
     console.log(`\n##### ${title} #####`);
@@ -117,5 +117,8 @@ function report(R, detail) {
   console.log(`\n=== Everything, edge >= ${EDGE * 100}% ===`);
   console.log(`  teams only: ${a.bets} bets, ${a.profit.toFixed(1)} units, ROI ${pc(a.profit, a.bets)}`);
   console.log(`  full model: ${b.bets} bets, ${b.profit.toFixed(1)} units, ROI ${pc(b.profit, b.bets)}`);
-  if (!want.length) fs.writeFileSync(path.join(__dirname, 'backtest-results.json'), JSON.stringify(results, null, 2));
+  // A partial run replaces only the competitions it covered.
+  const file = path.join(__dirname, 'backtest-results.json');
+  let keep = []; if (want.length) { try { keep = JSON.parse(fs.readFileSync(file, 'utf8')).filter(R => !results.some(x => x.key === R.key)); } catch {} }
+  fs.writeFileSync(file, JSON.stringify([...keep, ...results], null, 2));
 })();

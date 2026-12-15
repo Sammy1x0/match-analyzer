@@ -11,7 +11,8 @@ const model = require('./model');
 
 const { LEAGUES, CUPS } = require('./competitions');
 const OUT = path.join(__dirname, 'public', 'data');
-const BOXES = 20; // recent games per team to read player records from
+const BOXES = { baseball: 60 }, BOXES_DEFAULT = 20; // recent games per team to read player records from
+const tennis = require('./tennis');
 const r3 = x => Math.round(x * 1000) / 1000;
 const HORIZON = 8, CUP_HORIZON = 45; // days ahead to list fixtures
 const ym = d => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -63,33 +64,36 @@ async function buildLeague(lg) {
   // Schedules
   await lib.pool(teams, 6, async t => {
     const base = `/site/v2/sports/${lg.sport}/${lg.key}/teams/${t.id}/schedule`;
-    let events = (await lib.get(base)).events || [];
+    const sc = await lib.get(base);
+    let events = sc.events || [];
+    // Out of season the default schedule is next year's: take the results from the season just finished.
+    if (lg.sport !== 'soccer' && !events.some(e => e.competitions?.[0]?.status?.type?.completed) && sc.season?.year) events = events.concat((await lib.get(`${base}?season=${sc.season.year}&seasontype=2`).catch(() => ({ events: [] }))).events || []);
     if (lg.sport === 'soccer') events = events.concat((await lib.get(base + '?fixture=true').catch(() => ({ events: [] }))).events || []);
     const { played, upcoming } = parseEvents(events, t.id);
     t.played = played; t.next = upcoming.slice(0, 3);
   });
 
   // Player records from each team's recent games (each game fetched once, cached on disk)
-  const need = new Set(); teams.forEach(t => t.played.slice(-BOXES).forEach(g => need.add(g.id)));
+  const need = new Set(); teams.forEach(t => t.played.slice(-(BOXES[lg.sport] || BOXES_DEFAULT)).forEach(g => need.add(g.id)));
   const ids = [...need], sums = new Map();
   await lib.pool(ids, 6, async id => sums.set(id, await lib.summaryData(lg.key, lg.sport, id)));
   const statKeys = model.STATS[lg.sport].map(d => d[0]), lgs = Object.fromEntries(statKeys.map(k => [k, { sum: 0, n: 0 }]));
   for (const t of teams) {
     const boxes = [];
-    for (const g of t.played.slice(-BOXES)) {
+    for (const g of t.played.slice(-(BOXES[lg.sport] || BOXES_DEFAULT))) {
       const box = sums.get(g.id)?.box, me = box?.[t.id], opp = box?.[g.o];
       if (me) boxes.push({ ...me, opp: opp ? { ts: opp.ts, per: opp.per } : null });
     }
     const prof = lib.profile(lg.sport, boxes);
     if (prof) {
       prof.players = prof.players.map(p => ({ ...p, importance: r3(p.importance) }));
-      if (prof.goalies) { prof.teamSv = r3(prof.teamSv); prof.goalies = prof.goalies.map(g => ({ ...g, share: r3(g.share), sv: r3(g.sv) })); }
+      if (prof.goalies) { if (prof.teamSv) prof.teamSv = r3(prof.teamSv); if (prof.teamRa9) prof.teamRa9 = r3(prof.teamRa9); prof.goalies = prof.goalies.map(g => ({ ...g, share: r3(g.share), ...(g.sv ? { sv: r3(g.sv) } : { ra9: r3(g.ra9), f: r3(g.f) }) })); }
       t.profile = prof;
     }
     t.counts = Object.fromEntries(statKeys.map(k => [k, lib.countInputs(boxes, k)]).filter(([, c]) => c.n >= 4));
     for (const b of boxes) for (const k of statKeys) if (b.ts?.[k] != null) { lgs[k].sum += b.ts[k]; lgs[k].n++; }
     t.props = lib.playerStats(lg.sport, boxes).map(({ wt, ...p }) => ({ ...p, stats: Object.fromEntries(Object.entries(p.stats).map(([k, v]) => [k, { n: v.n, mean: r3(v.mean), vr: r3(v.vr) }])) }));
-    t.played = t.played.map(({ id, ...g }) => g); // event ids of finished games are not needed by the site
+    t.played = t.played.slice(-60).map(({ id, ...g }) => g); // event ids of finished games are not needed by the site
   }
 
   const fixtures = (await upcoming(lg.sport, lg.key, HORIZON)).filter(f => seen.has(f.h) && seen.has(f.a));
@@ -108,7 +112,11 @@ async function buildLeague(lg) {
 function trackRecords() {
   try {
     const out = {};
-    for (const R of JSON.parse(fs.readFileSync(path.join(__dirname, 'backtest-results.json'), 'utf8'))) {
+    const read = f => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, f), 'utf8')); } catch { return []; } };
+    // Tennis has no bookmaker lines in the feed, so its record is accuracy and calibration only.
+    for (const R of read('tennis-results.json')) if (R.n) out[R.key] = { games: 0, tested: R.n, winnerHit: r3(R.hit / R.n), bets: 0, roi: null, modelHit: null, marketHit: null,
+      families: Object.fromEntries(Object.entries(R.families).map(([k, v]) => [k, { n: v.n, said: r3(v.p / v.n), hit: r3(v.hit / v.n) }])) };
+    for (const R of read('backtest-results.json')) {
       const b = Object.values(R.books).reduce((s, x) => ({ bets: s.bets + x.bets, profit: s.profit + x.profit }), { bets: 0, profit: 0 });
       if (!R.n) continue;
       out[R.key] = { games: R.mk.n, tested: R.n, modelHit: R.mk.n ? r3(R.mk.modelHit / R.mk.n) : null, marketHit: R.mk.n ? r3(R.mk.mktHit / R.mk.n) : null, bets: b.bets, roi: b.bets ? r3(b.profit / b.bets) : null,
@@ -157,13 +165,26 @@ function trackRecords() {
       console.log(`${cup.name}: ${rated.length} fixtures (${data.hidden} more involve a team from a league that is not covered), ${data.teams.length} teams`);
     } catch (e) { console.log(`${cup.name}: FAILED (${e.message})`); if (fs.existsSync(path.join(OUT, `${cup.key}.json`))) cupsOk.push(cup); }
   }
+  // Tennis: players and their ratings instead of teams
+  const tennisOk = [];
+  if (!want.length || want.includes('tennis')) {
+    try {
+      for (const data of await tennis.current()) {
+        fs.writeFileSync(path.join(OUT, `${data.key}.json`), JSON.stringify(data)); tennisOk.push(data);
+        console.log(`${data.name}: ${data.teams.length} players, ${data.fixtures.length} fixtures, ${(fs.statSync(path.join(OUT, `${data.key}.json`)).size / 1024).toFixed(0)} KB`);
+      }
+    } catch (e) { console.log(`Tennis: FAILED (${e.message})`); }
+  }
+  for (const t of tennis.TOURS) if (!tennisOk.some(x => x.key === t.key) && fs.existsSync(path.join(OUT, `${t.key}.json`))) tennisOk.push(JSON.parse(fs.readFileSync(path.join(OUT, `${t.key}.json`), 'utf8')));
+  for (const data of tennisOk) for (const f of data.fixtures) all.push({ c: data.key, id: f.id, d: f.d, h: f.h, a: f.a, hn: f.hn, an: f.an, t: f.t });
   for (const cup of cupsOk) { const data = JSON.parse(fs.readFileSync(path.join(OUT, `${cup.key}.json`), 'utf8')); for (const f of data.fixtures) all.push({ c: cup.key, id: f.id, d: f.d, h: f.h, a: f.a, hn: f.hn, an: f.an, n: f.neutral ? 1 : undefined }); }
   all.sort((x, y) => new Date(x.d) - new Date(y.d));
   fs.writeFileSync(path.join(OUT, 'fixtures.json'), JSON.stringify(all));
   console.log(`${all.length} upcoming fixtures in total`);
 
-  const comps = [...ok, ...cupsOk].map(c => ({ key: c.key, sport: c.sport, name: c.name, cup: !!c.from || undefined }));
+  const comps = [...ok, ...cupsOk, ...tennisOk].map(c => ({ key: c.key, sport: c.sport, name: c.name, cup: !!c.from || undefined }));
   let params = {}; try { params = JSON.parse(fs.readFileSync(path.join(__dirname, 'params.json'), 'utf8')); } catch {}
+  try { params.tennis = JSON.parse(fs.readFileSync(path.join(__dirname, 'tennis-params.json'), 'utf8')); } catch {}
   fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify({ generated: new Date().toISOString(), leagues: comps, params, track: trackRecords() }));
   fs.copyFileSync(path.join(__dirname, 'model.js'), path.join(__dirname, 'public', 'model.js'));
   console.log('wrote public/data and public/model.js');

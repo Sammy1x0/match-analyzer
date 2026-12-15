@@ -1,7 +1,8 @@
 // Measures the settings for player availability, rest, team stat markets (corners, shots,
 // rebounds, yards…), halves/quarters and player props on LAST season's games, and writes them to params.json (which model.js
 // loads). This season is left untouched so backtest.js stays a fair test.
-// Run: node tune-extras.js
+// Run: node tune-extras.js            (every sport)
+//      node tune-extras.js baseball   (chosen sports; the others keep their settings)
 const fs = require('fs');
 const path = require('path');
 const lib = require('./lib');
@@ -38,8 +39,10 @@ function marketsLL(sport, snaps, cfg, keys, extra = () => ({})) {
 }
 
 (async () => {
-  const params = {};
+  const only = process.argv.slice(2);
+  let params = {}; if (only.length) { try { params = JSON.parse(fs.readFileSync(path.join(__dirname, 'params.json'), 'utf8')); } catch {} }
   for (const [sport, keys] of Object.entries(LEAGUES)) {
+    if (only.length && !only.includes(sport)) continue;
     const base = model.SPORTS[sport];
     const train = [];
     for (const k of keys) train.push(...await lib.snapshots({ key: k, sport }, base, 'prev', m => process.stderr.write(m + '\n')));
@@ -49,6 +52,7 @@ function marketsLL(sport, snaps, cfg, keys, extra = () => ({})) {
     // 1. Availability and rest
     // injuryRamp = games played before the availability effect reaches full strength (0 = always full)
     const grid = sport === 'soccer' ? { injuryK: [0, 0.25, 0.5, 0.75, 1, 1.5, 2, 3], injuryRamp: [0, 15, 25] }
+      : sport === 'baseball' ? { injuryK: [0, 0.25, 0.5, 1], injuryRamp: [0], goalieK: [0, 0.25, 0.5, 0.75, 1] }
       : sport === 'hockey' ? { injuryK: [0, 0.25, 0.5, 1, 1.5, 2], injuryRamp: [0, 30, 45], goalieK: [0, 0.5, 1], restK: [0, 0.02, 0.04, 0.07, 0.1] }
       : sport === 'basketball' ? { injuryPts: [0, 5, 10, 15, 20, 25, 30, 40, 50], injuryRamp: [0, 30, 45, 60], restPts: [0, 0.5, 1, 1.5, 2, 3] }
       : { injuryPts: [0, 1, 2, 3, 4, 5, 6, 8, 10], injuryRamp: [0] };
@@ -66,7 +70,14 @@ function marketsLL(sport, snaps, cfg, keys, extra = () => ({})) {
     if (base.type === 'poisson') {
       // 2. Share of goals in the first half / period
       let p1 = 0, all = 0;
-      for (const s of withBox) { const a = s.box.home.per, b = s.box.away.per; if (!a?.length || !b?.length) continue; p1 += a[0] + b[0]; all += s.g.hs + s.g.as; }
+      const pn = base.p1.n || 1, first = a => a.slice(0, pn).reduce((x, y) => x + y, 0);
+      for (const s of withBox) { const a = s.box.home.per, b = s.box.away.per; if (!a || !b || a.length < pn || b.length < pn) continue; p1 += first(a) + first(b); all += s.g.hs + s.g.as; }
+      if (base.disp) {
+        // Real spread of a team's runs around the model's number
+        let sse = 0, sp = 0;
+        for (const s of train) { const m = model.run(sport, s.home, s.away, s.avg, { cfg, avail: s.avail || undefined }); sse += (s.g.hs - m.expHome) ** 2 + (s.g.as - m.expAway) ** 2; sp += m.expHome + m.expAway; }
+        P.disp = +Math.max(1, sse / sp).toFixed(2); cfg = { ...cfg, disp: P.disp }; console.log('spread of runs (variance / mean):', P.disp);
+      }
       if (all) { P.p1 = { share: +(p1 / all).toFixed(3) }; cfg = { ...cfg, p1: { ...base.p1, ...P.p1 } }; console.log('first-period share of goals:', P.p1.share); }
     }
     // 3. Team stat markets: home/away tilt, how cautious the team rates are, and the real spread

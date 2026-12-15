@@ -265,5 +265,58 @@
       "a": 0.4,
       "sv": 1.25
     }
+  },
+  "baseball": {
+    "injuryK": 0,
+    "injuryRamp": 0,
+    "goalieK": 0.25,
+    "disp": 2.39,
+    "p1": {
+      "share": 0.563
+    },
+    "stats": {
+      "hit": {
+        "homeF": 0.983,
+        "awayF": 1.017,
+        "prior": 64,
+        "disp": 1.43
+      },
+      "hr": {
+        "homeF": 0.982,
+        "awayF": 1.018,
+        "prior": 64,
+        "disp": 1.23
+      },
+      "so": {
+        "homeF": 0.957,
+        "awayF": 1.043,
+        "prior": 32,
+        "disp": 1
+      },
+      "bb": {
+        "homeF": 1.007,
+        "awayF": 0.993,
+        "prior": 64,
+        "disp": 1.16
+      }
+    },
+    "propMean": {
+      "pk": 0.998,
+      "pha": 1.018,
+      "per": 1.037,
+      "hit": 0.991,
+      "hr": 0.902,
+      "rbi": 0.966,
+      "run": 0.985
+    },
+    "propDisp": {
+      "hit": 0.4,
+      "hr": 0.7,
+      "rbi": 1,
+      "run": 0.4,
+      "pk": 0.4,
+      "pha": 0.4,
+      "per": 0.4
+    }
   }
 }

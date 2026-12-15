@@ -3,6 +3,8 @@
 //    distribution whose mean comes from attack/defence strength relative to the league.
 //  - "normal": high-scoring sports (basketball, American football). The final margin and
 //    total are treated as normally distributed around the expected values.
+//  - "elo": tennis. Each player has a rating that moves with every result; the rating gap gives
+//    the chance of winning, and a point-by-point model turns that into sets and games.
 // On top of the team ratings sit: player availability (injuries / line-ups), count markets
 // (corners, bookings), period markets (halves, quarters) and player props.
 
@@ -22,6 +24,20 @@ const SPORTS = {
     type: 'poisson', homeF: 1.04, awayF: 0.97, prior: 48, minGames: 8, recentWeight: 0.15, recentN: 10, rho: 0, draw: false, defaultTotal: 5.5, unit: 'goals',
     injuryK: 0, goalieK: 0, restK: 0, // measured
     p1: { label: '1st period', share: 0.31 }, // measured
+  },
+  baseball: {
+    // Runs vary more than a plain count model allows (disp), and games level after nine innings go to extras.
+    type: 'poisson', homeF: 1.02, awayF: 0.98, prior: 60, minGames: 15, recentWeight: 0.1, recentN: 15, rho: 0, draw: false, defaultTotal: 8.5, unit: 'runs',
+    disp: 2, maxScore: 26, noOddEven: true, otBig: 0.3, // otBig: share of extra-inning wins that are by two or more
+    labels: { ml: 'Moneyline (incl. extra innings)', reg: 'Result after 9 innings', regSuffix: 'after 9 innings', level: 'Level after 9 innings', line: 'Run line', starter: 'Starting pitcher' },
+    injuryK: 0, goalieK: 0.5, // measured: effect of the starting pitcher
+    p1: { label: '1st 5 innings', share: 0.56, n: 5 }, // measured
+  },
+  tennis: {
+    type: 'elo', unit: 'sets', minGames: 8, recentN: 10,
+    kBase: 250, scale: 1,           // measured: how fast ratings move, and how far to trust the gap
+    serve: { atp: 0.64, wta: 0.57 }, // measured: average share of points won on serve
+    form: 0.03,                      // measured: how much a player's level swings from one day to the next
   },
   basketball: {
     type: 'normal', hca: 1.5, sdWin: 12.5, sdMargin: 14.5, sdTotal: 19, prior: 6, minGames: 6, recentWeight: 0.3, recentN: 10, unit: 'points',
@@ -43,8 +59,10 @@ const SPORTS = {
 // Team stat markets per sport: [key, name in market titles, category in the app].
 // Each gets a total, a "most" and a per-team line. Settings per stat are measured (params.json).
 const STATS = {
+  tennis: [],
   soccer: [['co', 'corners', 'Corners'], ['cd', 'bookings', 'Bookings'], ['sh', 'shots', 'Shots'], ['sot', 'shots on target', 'Shots'],
     ['fo', 'fouls', 'Fouls, offsides, tackles, saves'], ['of', 'offsides', 'Fouls, offsides, tackles, saves'], ['tk', 'tackles', 'Fouls, offsides, tackles, saves'], ['sv', 'goalkeeper saves', 'Fouls, offsides, tackles, saves']],
+  baseball: [['hit', 'hits', 'Team stats'], ['hr', 'home runs', 'Team stats'], ['so', 'batter strikeouts', 'Team stats'], ['bb', 'walks', 'Team stats']],
   hockey: [['sh', 'shots on goal', 'Team stats'], ['ht', 'hits', 'Team stats'], ['bk', 'blocked shots', 'Team stats'], ['pim', 'penalty minutes', 'Team stats']],
   basketball: [['reb', 'rebounds', 'Team stats'], ['ast', 'assists', 'Team stats'], ['tpm', '3-pointers made', 'Team stats'], ['to', 'turnovers', 'Team stats'], ['stl', 'steals', 'Team stats'], ['blk', 'blocks', 'Team stats']],
   football: [['yds', 'total yards', 'Team stats'], ['pyd', 'passing yards', 'Team stats'], ['ryd', 'rushing yards', 'Team stats'], ['fd', 'first downs', 'Team stats'], ['to', 'turnovers', 'Team stats']],
@@ -52,16 +70,21 @@ const STATS = {
 const STAT_DEFAULT = { prior: 12, homeF: 1, awayF: 1, disp: 1.2 };
 // Player props per sport: [key, label, scales with the team's expected scoring, smallest average worth listing].
 const PROPS = {
+  tennis: [],
   basketball: [['pts', 'Points', 1, 2], ['reb', 'Rebounds', 0, 1], ['ast', 'Assists', 1, 1], ['tpm', '3-pointers made', 1, 0.4], ['stl', 'Steals', 0, 0.4], ['blk', 'Blocks', 0, 0.4], ['to', 'Turnovers', 0, 0.6], ['pra', 'Points + rebounds + assists', 1, 4]],
   soccer: [['sh', 'Shots', 1, 0.5], ['sot', 'Shots on target', 1, 0.25], ['g', 'Goals (over 0.5 = to score)', 1, 0.12], ['a', 'Assists', 1, 0.1], ['fc', 'Fouls committed', 0, 0.5], ['cd', 'Cards (over 0.5 = to be booked)', 0, 0.12], ['sv', 'Saves', 0, 1]],
   hockey: [['sog', 'Shots on goal', 1, 0.8], ['pts', 'Points', 1, 0.3], ['g', 'Goals (over 0.5 = to score)', 1, 0.15], ['a', 'Assists', 1, 0.2], ['sv', 'Saves', 0, 10]],
+  baseball: [['hit', 'Hits', 1, 0.4], ['hr', 'Home runs (over 0.5 = to homer)', 1, 0.08], ['rbi', 'Runs batted in', 1, 0.25], ['run', 'Runs scored', 1, 0.25], ['pk', 'Pitcher strikeouts', 0, 2], ['pha', 'Pitcher hits allowed', 0, 2], ['per', 'Pitcher earned runs', 0, 1]],
   football: [['pyd', 'Passing yards', 1, 80], ['ptd', 'Passing touchdowns', 1, 0.5], ['cmp', 'Completions', 0, 8], ['ryd', 'Rushing yards', 1, 15], ['rec', 'Receptions', 0, 1.5], ['recyd', 'Receiving yards', 1, 15], ['td', 'Touchdowns (rushing + receiving)', 1, 0.2]],
 };
 
 function applyParams(measured) {
   for (const s of Object.keys(measured || {})) if (SPORTS[s]) for (const [k, v] of Object.entries(measured[s])) SPORTS[s][k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...SPORTS[s][k], ...v } : v;
 }
-if (IS_NODE) { try { applyParams(require('./params.json')); } catch { /* params.json not generated yet: defaults above apply */ } }
+if (IS_NODE) {
+  try { applyParams(require('./params.json')); } catch { /* params.json not generated yet: defaults above apply */ }
+  try { applyParams({ tennis: require('./tennis-params.json') }); } catch { /* same for tennis */ }
+}
 
 // ---------- Player availability helpers (shared by the site and the backtest) ----------
 // Share of a team's usual output that is unavailable. avail: id -> 0..1 (1 = fully available).
@@ -75,6 +98,7 @@ function missingShare(prof, avail, dflt = 1) {
 function goalieFactor(prof, goalieId) {
   const g = prof?.goalies?.find(x => x.id === goalieId);
   if (!g) return 1;
+  if (g.f) return Math.max(0.7, Math.min(1.4, g.f)); // baseball: the pitcher's runs allowed against the staff's
   return Math.max(0.8, Math.min(1.25, (1 - g.sv) / (1 - prof.teamSv)));
 }
 // Injury-report wording -> how available the player is.
@@ -237,13 +261,14 @@ function poissonModel(cfg, home, away, leagueAvg, opts) {
     if (cfg.goalieK) { lh *= Math.pow(av.away.goalieFactor || 1, cfg.goalieK); la *= Math.pow(av.home.goalieFactor || 1, cfg.goalieK); }
   }
 
-  const MAX = 12;
+  const MAX = cfg.maxScore || 12, wide = cfg.disp > 1;
+  const dh = wide ? countDist(lh, cfg.disp, MAX) : null, da = wide ? countDist(la, cfg.disp, MAX) : null;
   const grid = [];
   let sum = 0;
   for (let i = 0; i <= MAX; i++) {
     grid.push([]);
     for (let j = 0; j <= MAX; j++) {
-      let p = poissonPmf(lh, i) * poissonPmf(la, j);
+      let p = wide ? dh[i] * da[j] : poissonPmf(lh, i) * poissonPmf(la, j);
       // Dixon-Coles adjustment: plain Poisson under-counts low-scoring draws.
       if (cfg.rho) {
         if (i === 0 && j === 0) p *= 1 - lh * la * cfg.rho;
@@ -285,16 +310,19 @@ function poissonModel(cfg, home, away, leagueAvg, opts) {
   } else {
     // Hockey: games level after regulation go to overtime; split that mass by relative strength.
     mlH = pH + pD * (pH / (pH + pA)); mlA = 1 - mlH;
-    g = b.group('Moneyline (incl. overtime)');
+    const lb = cfg.labels || {};
+    g = b.group(lb.ml || 'Moneyline (incl. overtime)');
     g('h', `${home.name} win`, mlH); g('a', `${away.name} win`, mlA);
-    g = b.group('Regulation time result');
-    g('r_h', `${home.name} in regulation`, pH); g('r_d', 'Level after regulation', pD); g('r_a', `${away.name} in regulation`, pA);
-    // Overtime wins are always by one goal, so -1.5 needs a two-goal regulation win.
-    g = b.group('Puck line', { pick: false });
+    g = b.group(lb.reg || 'Regulation time result');
+    g('r_h', `${home.name} ${lb.regSuffix || 'in regulation'}`, pH); g('r_d', lb.level || 'Level after regulation', pD); g('r_a', `${away.name} ${lb.regSuffix || 'in regulation'}`, pA);
+    // Hockey overtime wins are always by one goal, so -1.5 needs a two-goal regulation win.
+    // Baseball extra-inning wins are sometimes by more (otBig).
+    if (cfg.otBig) { h2 += pD * (pH / (pH + pA)) * cfg.otBig * 0.5; a2 += pD * (pA / (pH + pA)) * cfg.otBig * 1.5; }
+    g = b.group(lb.line || 'Puck line', { pick: false });
     g('pl_h_m', `${home.name} -1.5`, h2); g('pl_a_p', `${away.name} +1.5`, 1 - h2);
     g('pl_a_m', `${away.name} -1.5`, a2); g('pl_h_p', `${home.name} +1.5`, 1 - a2);
   }
-  g = b.group('Total goals', { lineKey: 'total', line: totalLine });
+  g = b.group(`Total ${cfg.unit}`, { lineKey: 'total', line: totalLine });
   g('ov', `Over ${totalLine}`, over / noPush); g('un', `Under ${totalLine}`, under / noPush);
   if (cfg.draw) {
     g = b.group('Both teams to score');
@@ -310,26 +338,28 @@ function poissonModel(cfg, home, away, leagueAvg, opts) {
     g('cs_other', 'Any other score', 1 - top.reduce((s, x) => s + x.p, 0));
   }
 
-  if (!cfg.draw) odd += pD; // a game level after regulation ends with one more goal
-  g = b.group('Total goals odd / even');
-  g('odd', 'Odd', odd); g('even', 'Even', 1 - odd);
+  if (!cfg.noOddEven) {
+    if (!cfg.draw) odd += pD; // a game level after regulation ends with one more goal
+    g = b.group('Total goals odd / even');
+    g('odd', 'Odd', odd); g('even', 'Even', 1 - odd);
+  }
   // Each team's own goals
   for (const [side, team, lam] of [['h', home, lh], ['a', away, la]]) {
-    const lk = `tt_${side}`, L = lineOf(opts, lk, halfLine(lam)), r = overUnder(countDist(lam, 1, 15), L);
-    g = b.group(`${team.name} goals`, { lineKey: lk, line: L });
+    const lk = `tt_${side}`, L = lineOf(opts, lk, halfLine(lam)), r = overUnder(countDist(lam, cfg.disp || 1, MAX + 3), L);
+    g = b.group(`${team.name} ${cfg.unit}`, { lineKey: lk, line: L });
     g(`${lk}_ov`, `Over ${L}`, r.over); g(`${lk}_un`, `Under ${L}`, r.under);
   }
   // First half / first period: the same model on that period's share of the goals.
   const periods = {};
   if (cfg.p1) {
-    const s = cfg.p1.share, ph = countDist(lh * s, 1, 8), pa = countDist(la * s, 1, 8), tot = new Array(17).fill(0);
+    const s = cfg.p1.share, PM = wide ? 18 : 8, ph = countDist(lh * s, cfg.disp || 1, PM), pa = countDist(la * s, cfg.disp || 1, PM), tot = new Array(2 * PM + 1).fill(0);
     let w = 0, d = 0, l = 0;
-    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const p = ph[i] * pa[j]; tot[i + j] += p; if (i > j) w += p; else if (i === j) d += p; else l += p; }
+    for (let i = 0; i <= PM; i++) for (let j = 0; j <= PM; j++) { const p = ph[i] * pa[j]; tot[i + j] += p; if (i > j) w += p; else if (i === j) d += p; else l += p; }
     periods.p1 = { home: lh * s, away: la * s };
     g = b.group(`${cfg.p1.label} result`);
     g('p1_h', home.name, w); g('p1_d', 'Level', d); g('p1_a', away.name, l);
     const L = lineOf(opts, 'p1_total', halfLine((lh + la) * s)), r = overUnder(tot, L);
-    g = b.group(`${cfg.p1.label} goals`, { lineKey: 'p1_total', line: L });
+    g = b.group(`${cfg.p1.label} ${cfg.unit}`, { lineKey: 'p1_total', line: L });
     g('p1_ov', `Over ${L}`, r.over); g('p1_un', `Under ${L}`, r.under);
   }
 
@@ -419,14 +449,130 @@ function normalModel(cfg, home, away, leagueAvg, opts) {
   };
 }
 
+// ---------- Tennis ----------
+// Chance the server wins a game when he wins each point with probability p.
+function holdProb(p) { const q = 1 - p; return p ** 4 * (1 + 4 * q + 10 * q * q) + 20 * p ** 3 * q ** 3 * (p * p / (1 - 2 * p * q)); }
+// One set between A and B: sA, sB = share of service points each wins. Returns the chance of
+// every final game score, e.g. {'6-4': 0.11, '4-6': 0.07, ...}, averaged over who serves first.
+function setScores(sA, sB) {
+  const hA = holdProb(sA), hB = holdProb(sB), out = {};
+  // Tie-break: first to 7 by two, taken as a run of points at A's average point-winning rate.
+  const pt = (sA + 1 - sB) / 2, tb = (() => { const P = Array.from({ length: 8 }, () => new Array(8).fill(0)); P[0][0] = 1; let win = 0;
+    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) { if (i === 6 && j === 6) continue; const v = P[i][j]; if (!v) continue; if (i + 1 === 7) win += v * pt; else P[i + 1][j] += v * pt; if (j + 1 < 7) P[i][j + 1] += v * (1 - pt); }
+    return win + P[6][6] * (pt * pt / (pt * pt + (1 - pt) * (1 - pt))); })();
+  for (const first of [0, 1]) {
+    const P = Array.from({ length: 8 }, () => new Array(8).fill(0)); P[0][0] = 0.5;
+    for (let n = 0; n <= 13; n++) for (let i = Math.max(0, n - 7); i <= Math.min(7, n); i++) {
+      const j = n - i, v = P[i][j]; if (!v || j > 7) continue;
+      const done = (i >= 6 || j >= 6) && Math.abs(i - j) >= 2 || i === 7 || j === 7;
+      if (done) { out[`${i}-${j}`] = (out[`${i}-${j}`] || 0) + v; continue; }
+      if (i === 6 && j === 6) { P[7][6] += v * tb; P[6][7] += v * (1 - tb); continue; }
+      const aServes = (n + first) % 2 === 0, w = aServes ? hA : 1 - hB;
+      P[i + 1][j] += v * w; P[i][j + 1] += v * (1 - w);
+    }
+  }
+  return out;
+}
+// Whole match from the set model: chance of each set score, and the spread of total games and
+// of the games margin (A minus B). need = sets needed to win (2 or 3).
+function matchFromSets(sc, need) {
+  const OFF = 40, zero = () => ({ tot: new Array(70).fill(0), mar: new Array(2 * OFF + 1).fill(0), p: 0 });
+  const outcomes = Object.entries(sc).map(([k, p]) => { const [i, j] = k.split('-').map(Number); return { i, j, p }; });
+  let states = new Map([['0-0', (() => { const z = zero(); z.tot[0] = 1; z.mar[OFF] = 1; z.p = 1; return z; })()]]);
+  const fin = {}, tot = new Array(70).fill(0), mar = new Array(2 * OFF + 1).fill(0);
+  for (let round = 0; round < 2 * need - 1; round++) {
+    const next = new Map();
+    for (const [key, st] of states) {
+      const [a, b] = key.split('-').map(Number);
+      for (const o of outcomes) {
+        const na = a + (o.i > o.j ? 1 : 0), nb = b + (o.j > o.i ? 1 : 0), nk = `${na}-${nb}`, g = o.i + o.j, d = o.i - o.j;
+        const end = na === need || nb === need;
+        let t = end ? null : next.get(nk); if (!end && !t) { t = zero(); next.set(nk, t); }
+        if (end) fin[nk] = (fin[nk] || 0) + st.p * o.p; else t.p += st.p * o.p;
+        const T = end ? tot : t.tot, M = end ? mar : t.mar;
+        for (let x = 0; x + g < 70; x++) if (st.tot[x]) T[x + g] += st.tot[x] * o.p;
+        for (let x = 0; x <= 2 * OFF; x++) if (st.mar[x] && x + d >= 0 && x + d <= 2 * OFF) M[x + d] += st.mar[x] * o.p;
+      }
+    }
+    states = next;
+  }
+  return { fin, tot, mar, OFF };
+}
+function tennisModel(cfg, A, B, opts) {
+  const need = opts.bestOf === 5 ? 3 : 2, base = cfg.serve?.[opts.tour] || 0.62;
+  const elo = 1 / (1 + Math.pow(10, -(cfg.scale || 1) * (A.elo - B.elo) / 400)); // chance of winning a best-of-three
+  const setP = sc => Object.entries(sc).reduce((t, [k, p]) => { const [i, j] = k.split('-').map(Number); return t + (i > j ? p : 0); }, 0);
+  const bo3 = ps => ps * ps * (3 - 2 * ps);
+  // A player's level differs from day to day, which makes straight-set results more common than
+  // independent sets would: so mix three "days" (the favourite below, at, and above his usual level).
+  const DAYS = [[-1, 0.25], [0, 0.5], [1, 0.25]], f = cfg.form || 0;
+  const days = d => DAYS.map(([e, w]) => ({ w, sc: setScores(Math.min(0.95, Math.max(0.05, base + d + e * f)), Math.min(0.95, Math.max(0.05, base - d - e * f))) }));
+  // Find the serve-point gap that reproduces the rating-based chance.
+  let lo = -0.25, hi = 0.25, mix;
+  for (let it = 0; it < 26; it++) { const d = (lo + hi) / 2; mix = days(d); if (mix.reduce((t, x) => t + x.w * bo3(setP(x.sc)), 0) < elo) lo = d; else hi = d; }
+  const sc = {}, M = { fin: {}, tot: new Array(70).fill(0), mar: null, OFF: 40 };
+  let ps = 0, anyTb = 0;
+  for (const x of mix) {
+    const m = matchFromSets(x.sc, need); M.mar ||= new Array(m.mar.length).fill(0);
+    for (const [k, p] of Object.entries(x.sc)) sc[k] = (sc[k] || 0) + x.w * p;
+    for (const [k, p] of Object.entries(m.fin)) M.fin[k] = (M.fin[k] || 0) + x.w * p;
+    m.tot.forEach((p, i) => { M.tot[i] += x.w * p; }); m.mar.forEach((p, i) => { M.mar[i] += x.w * p; });
+    ps += x.w * setP(x.sc);
+    // A tie-break somewhere in the match: one minus the chance that no set played has one.
+    const tb = (x.sc['7-6'] || 0) + (x.sc['6-7'] || 0), sets = Object.entries(m.fin).reduce((t, [k, p]) => t + p * k.split('-').reduce((u, v) => +u + +v, 0), 0);
+    anyTb += x.w * (1 - Math.pow(1 - tb, sets));
+  }
+  const pA = Object.entries(M.fin).reduce((t, [k, p]) => t + (+k.split('-')[0] === need ? p : 0), 0);
+  const b = book(), mean = arr => arr.reduce((t, p, k) => t + p * k, 0);
+  let g = b.group('Match winner', { cat: 'Main' });
+  g('h', `${A.name} win`, pA); g('a', `${B.name} win`, 1 - pA);
+  g = b.group('Set score', { cat: 'Main' });
+  const fins = Object.entries(M.fin).sort((x, y) => y[1] - x[1]);
+  for (const [k, p] of fins) { const [x, y] = k.split('-'); g(`ss_${x}_${y}`, x > y ? `${A.name} ${x}-${y}` : `${B.name} ${y}-${x}`, p); }
+  const straight = (M.fin[`${need}-0`] || 0) + (M.fin[`0-${need}`] || 0), setsLine = need + 0.5;
+  g = b.group('Total sets', { cat: 'Sets' });
+  if (need === 2) { g('sets_ov', 'Over 2.5 (goes to a deciding set)', 1 - straight); g('sets_un', 'Under 2.5 (straight sets)', straight); }
+  else { const four = Object.entries(M.fin).reduce((t, [k, p]) => t + (k.split('-').reduce((x, y) => +x + +y, 0) >= 4 ? p : 0), 0); g('sets_ov', 'Over 3.5', four); g('sets_un', 'Under 3.5 (straight sets)', 1 - four); }
+  g = b.group('1st set winner', { cat: 'Sets' });
+  g('s1_h', A.name, ps); g('s1_a', B.name, 1 - ps);
+  const s1 = new Array(14).fill(0);
+  for (const [k, p] of Object.entries(sc)) { const [i, j] = k.split('-').map(Number); s1[i + j] += p; }
+  const s1L = lineOf(opts, 's1games', 9.5), r1 = overUnder(s1, s1L);
+  g = b.group('1st set total games', { lineKey: 's1games', line: s1L, cat: 'Sets' });
+  g('s1g_ov', `Over ${s1L}`, r1.over); g('s1g_un', `Under ${s1L}`, r1.under);
+  g = b.group('1st set score', { cat: 'Sets' });
+  const tops = Object.entries(sc).sort((x, y) => y[1] - x[1]).slice(0, 8);
+  for (const [k, p] of tops) { const [i, j] = k.split('-'); g(`s1s_${i}_${j}`, +i > +j ? `${A.name} ${i}-${j}` : `${B.name} ${j}-${i}`, p); }
+  g('s1s_other', 'Any other score', 1 - tops.reduce((t, x) => t + x[1], 0));
+  const expGames = mean(M.tot), gL = lineOf(opts, 'games', halfLine(expGames)), rg = overUnder(M.tot, gL);
+  g = b.group('Total games', { lineKey: 'games', line: gL, cat: 'Games' });
+  g('gm_ov', `Over ${gL}`, rg.over); g('gm_un', `Under ${gL}`, rg.under);
+  const expMar = mean(M.mar) - M.OFF, hL = lineOf(opts, 'ghcp', halfLine(-expMar));
+  let cover = 0, push = 0; M.mar.forEach((p, x) => { const v = x - M.OFF + hL; if (v > 0) cover += p; else if (v === 0) push += p; });
+  g = b.group('Games handicap', { lineKey: 'ghcp', line: hL, cat: 'Games' });
+  g('gh_h', `${A.name} ${sgn(hL)}`, cover / (1 - push)); g('gh_a', `${B.name} ${sgn(-hL)}`, (1 - cover - push) / (1 - push));
+  const expSets = Object.entries(M.fin).reduce((t, [k, p]) => t + p * k.split('-').reduce((x, y) => +x + +y, 0), 0);
+  g = b.group('Tie-break in the match', { cat: 'Games' });
+  g('tb_y', 'Yes', anyTb); g('tb_n', 'No', 1 - anyTb);
+  const eA = Object.entries(M.fin).reduce((t, [k, p]) => t + p * +k.split('-')[0], 0), eB = expSets - eA;
+  return { pHome: pA, pDraw: null, pAway: 1 - pA, expHome: eA, expAway: eB, expTotal: expSets, expGames, expGamesMargin: expMar, pSet: ps, bestOf: need * 2 - 1,
+    base: { home: eA, away: eB }, periods: {}, ratings: { home: { elo: A.elo }, away: { elo: B.elo } }, markets: b.markets, groups: b.groups, stats: {} };
+}
+// Rating change after a match. n = matches the player had already played.
+function eloUpdate(cfg, eloW, nW, eloL, nL) {
+  const exp = 1 / (1 + Math.pow(10, -(eloW - eloL) / 400)), k = n => cfg.kBase / Math.pow(n + 5, 0.4);
+  return [eloW + k(nW) * (1 - exp), eloL - k(nL) * (1 - exp)];
+}
+
 // opts: { neutral, cfg, lines: {key: number}, avail: {home:{missing,goalieFactor}, away},
 //         counts: {statKey: {home:{f,a,n,avg?}, away, avg}}, props: {home:[...], away:[...]} }
 // In cups, home and away also carry avg (their own league's scoring average) and k (league strength).
 function run(sport, home, away, leagueAvg, opts = {}) {
   const cfg = { ...(opts.cfg || SPORTS[sport]), sport };
+  if (cfg.type === 'elo') return tennisModel(cfg, home, away, opts);
   return cfg.type === 'poisson' ? poissonModel(cfg, home, away, leagueAvg, opts) : normalModel(cfg, home, away, leagueAvg, opts);
 }
 
-const API = { SPORTS, STATS, PROPS, run, applyParams, countDist, overUnder, normCdf, halfLine, missingShare, goalieFactor, statusAvail };
+const API = { SPORTS, STATS, PROPS, eloUpdate, run, applyParams, countDist, overUnder, normCdf, halfLine, missingShare, goalieFactor, statusAvail };
 if (IS_NODE) module.exports = API; else globalThis.Model = API;
 })();

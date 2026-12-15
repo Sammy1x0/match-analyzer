@@ -29,8 +29,9 @@ const mmss = s => { const [m, sec] = String(s || '').split(':').map(Number); ret
 
 // How many past games define a team's "usual" line-up, and the fewest needed to say anything.
 const VERSION = 3; // bump when the per-game record below gains fields: older cache files are refetched
-const WINDOW = { basketball: 15, hockey: 15, soccer: 10, football: 6 };
-const MIN_WINDOW = { basketball: 4, hockey: 4, soccer: 4, football: 3 };
+const WINDOW = { basketball: 15, hockey: 15, soccer: 10, football: 6, baseball: 60 };
+const MIN_WINDOW = { basketball: 4, hockey: 4, soccer: 4, football: 3, baseball: 10 };
+const innings = s => { const [a, b] = String(s || '0').split('.'); return (num(a) || 0) + (num(b) || 0) / 3; }; // "5.2" = five and two thirds
 
 // ---------- Completed games of a season ----------
 // which: 'cur' (this season, always refetched) or 'prev' (last season, cached on disk)
@@ -40,8 +41,11 @@ async function loadGames(key, sport, which = 'cur') {
   const st = await get(`/v2/sports/${sport}/${key}/standings`);
   const ids = [...new Set(collect(st).map(e => e.team?.id).filter(Boolean))];
   const base = id => `/site/v2/sports/${sport}/${key}/teams/${id}/schedule`;
-  const curYear = (await get(base(ids[0]))).season.year;
-  const qs = [which === 'prev' ? `season=${curYear - 1}` : '', sport === 'soccer' ? '' : 'seasontype=2'].filter(Boolean).join('&');
+  const first = await get(base(ids[0])), curYear = first.season.year;
+  // Out of season the default schedule is next year's, with nothing played yet: then "this season" is the one just finished.
+  const off = sport !== 'soccer' && !(first.events || []).some(e => e.competitions?.[0]?.status?.type?.completed);
+  const year = which === 'prev' ? curYear - 1 : off ? curYear : null;
+  const qs = [year ? `season=${year}` : '', sport === 'soccer' ? '' : 'seasontype=2'].filter(Boolean).join('&');
   const games = new Map();
   await pool(ids, 6, async id => {
     const sc = await get(base(id) + (qs ? '?' + qs : ''));
@@ -129,7 +133,11 @@ function extractPlayers(sport, sum) {
       for (const a of g.athletes || []) {
         if (!a.athlete?.id || a.didNotPlay || !a.stats?.length) continue;
         const base = { id: a.athlete.id, n: a.athlete.displayName, pos: a.athlete.position?.abbreviation || '' };
-        if (sport === 'basketball') {
+        if (sport === 'baseball') {
+          const st = a.starter ? 1 : 0;
+          if ((g.type || g.name) === 'pitching') { const ip = innings(a.stats[ix('IP')]); (team.goalies ||= []).push(lean({ id: base.id, n: base.n, toi: ip, st, r: val(a, 'R'), pk: val(a, 'K'), pha: val(a, 'H'), per: val(a, 'ER') })); }
+          else { const w = val(a, 'AB') + val(a, 'BB'); if (w > 0 || st) team.players.push(lean({ ...base, w, prod: val(a, 'H') + val(a, 'BB') + val(a, 'HR'), st, hit: val(a, 'H'), run: val(a, 'R'), rbi: val(a, 'RBI'), hr: val(a, 'HR') })); }
+        } else if (sport === 'basketball') {
           const w = val(a, 'MIN'); if (w <= 0) continue;
           const tpm = num(String(a.stats[ix('3PT')] || '').split('-')[0]) || 0;
           team.players.push(lean({ ...base, w, prod: Math.max(0, val(a, 'PTS') + 0.7 * val(a, 'REB') + 0.7 * val(a, 'AST') + val(a, 'STL') + val(a, 'BLK') - val(a, 'TO')),
@@ -162,6 +170,7 @@ const TEAM_STATS = {
   soccer: { co: 'wonCorners', yc: 'yellowCards', rc: 'redCards', sh: 'totalShots', sot: 'shotsOnTarget', fo: 'foulsCommitted', of: 'offsides', sv: 'saves', tk: 'totalTackles' },
   hockey: { sh: 'shotsTotal', ht: 'hits', bk: 'blockedShots', pim: 'penaltyMinutes' },
   basketball: { reb: 'totalRebounds', ast: 'assists', tpm: 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', to: 'totalTurnovers', stl: 'steals', blk: 'blocks' },
+  baseball: { hit: 'batting.hits', hr: 'batting.homeRuns', so: 'batting.strikeouts', bb: 'batting.walks' },
   football: { yds: 'totalYards', pyd: 'netPassingYards', ryd: 'rushingYards', fd: 'firstDowns', to: 'turnovers' },
 };
 // Players plus, per team: ts = team stats, per = points by period.
@@ -171,7 +180,11 @@ function extractBox(sport, sum) {
   for (const t of sum.boxscore?.teams || []) {
     if (!t.team?.id || !t.statistics?.length) continue;
     const ts = {};
-    for (const [k, name] of Object.entries(TEAM_STATS[sport])) { const x = t.statistics.find(y => y.name === name); const v = x ? num(x.displayValue) : null; if (v !== null) ts[k] = v; }
+    for (const [k, name] of Object.entries(TEAM_STATS[sport])) {
+      const [grp, nm] = name.includes('.') ? name.split('.') : [null, name]; // baseball nests its stats in batting / pitching groups
+      const x = (grp ? t.statistics.find(y => y.name === grp)?.stats || [] : t.statistics).find(y => y.name === nm);
+      const v = x ? num(x.displayValue) : null; if (v !== null) ts[k] = v;
+    }
     if (sport === 'soccer' && ts.yc != null) ts.cd = ts.yc + (ts.rc || 0);
     if (Object.keys(ts).length) ensure(t.team.id).ts = ts;
   }
@@ -212,6 +225,18 @@ function profile(sport, boxes) {
   const players = all.filter(p => p.importance >= 0.015).sort((a, b) => b.importance - a.importance)
     .map(p => ({ id: p.id, name: p.name, pos: p.pos, importance: p.importance, games: p.games }));
   const prof = { n: recent.length, players };
+  if (sport === 'baseball') {
+    // Starting pitchers: runs allowed per inning, pulled toward the whole staff's rate, as a ratio to that rate.
+    const ps = new Map(); let R = 0, IP = 0, starts = 0;
+    for (const b of recent) for (const g of b.goalies || []) {
+      R += g.r || 0; IP += g.toi || 0;
+      if (!g.st) continue;
+      const e = ps.get(g.id) || { id: g.id, name: g.n, ip: 0, r: 0, starts: 0 }; e.ip += g.toi || 0; e.r += g.r || 0; e.starts++; starts++; ps.set(g.id, e);
+    }
+    const rate = IP ? R / IP : 0.5, PRIOR = 50;
+    prof.teamRa9 = rate * 9;
+    prof.goalies = [...ps.values()].sort((a, b) => b.starts - a.starts).slice(0, 8).map(g => { const r = (g.r + PRIOR * rate) / (g.ip + PRIOR); return { id: g.id, name: g.name, share: g.starts / (starts || 1), starts: g.starts, ra9: r * 9, f: r / rate }; });
+  }
   if (sport === 'hockey') {
     const gs = new Map();
     for (const b of recent) for (const g of b.goalies || []) { const e = gs.get(g.id) || { id: g.id, name: g.n, toi: 0, sa: 0, sv: 0 }; e.toi += g.toi; e.sa += g.sa; e.sv += g.sv; gs.set(g.id, e); }
@@ -233,7 +258,7 @@ function availFromBox(sport, box) {
   for (const p of box?.players || []) a[p.id] = sport === 'soccer' ? p.w : 1;
   return a;
 }
-const startingGoalie = box => (box?.goalies || []).slice().sort((x, y) => y.toi - x.toi)[0]?.id || null;
+const startingGoalie = box => (box?.goalies || []).slice().sort((x, y) => (y.st || 0) - (x.st || 0) || y.toi - x.toi)[0]?.id || null;
 
 // ---------- Team stat inputs, player stat lines ----------
 // boxes: a team's past entries, each with .opp = the opponent's entry from the same game.
@@ -249,15 +274,17 @@ function statVal(sport, p, sk) {
   if (sport === 'hockey' && sk === 'pts') return (p.g || 0) + (p.a || 0);
   return p[sk] || 0;
 }
-const PROP_MIN_GAMES = { basketball: 5, hockey: 5, soccer: 4, football: 3 };
-const PROP_PLAYERS = { basketball: 8, hockey: 14, soccer: 14, football: 9 };
+const PROP_MIN_GAMES = { basketball: 5, hockey: 5, soccer: 4, football: 3, baseball: 15 };
+const PROP_PLAYERS = { basketball: 8, hockey: 14, soccer: 14, football: 9, baseball: 17 };
+const KEEPER_STATS = ['sv', 'pk', 'pha', 'per']; // stats that belong to a goalie or a starting pitcher
 // Recent per-game stat lines for a team's main players. Soccer counts only games the player
 // started, so those props read "if he starts". Hockey goalies count games they played in full.
 function playerStats(sport, boxes) {
   const by = new Map();
-  const add = (p, wt, goalie) => { const e = by.get(p.id) || { id: p.id, name: p.n, pos: goalie ? 'G' : p.pos || '', wt: 0, log: [], goalie }; e.wt += wt; e.log.push(p); e.name = p.n; by.set(p.id, e); };
+  const add = (p, wt, goalie) => { const e = by.get(p.id) || { id: p.id, name: p.n, pos: goalie ? (sport === 'baseball' ? 'SP' : 'G') : p.pos || '', wt: 0, log: [], goalie }; e.wt += wt; e.log.push(p); e.name = p.n; by.set(p.id, e); };
   for (const b of boxes.filter(Boolean).slice(-WINDOW[sport])) {
     if (sport === 'soccer') { for (const p of b.players) if (p.w === 1) add(p, 1); }
+    else if (sport === 'baseball') { for (const p of b.players) if (p.st) add(p, 1); for (const g of b.goalies || []) if (g.st) add(g, 100, true); }
     else if (sport === 'football') { for (const p of b.sp || []) add(p, (p.att || 0) + (p.car || 0) + (p.rec || 0)); }
     else { for (const p of b.players) add(p, p.w); if (sport === 'hockey') for (const g of b.goalies || []) if (g.toi >= 50) add(g, g.toi, true); }
   }
@@ -266,7 +293,7 @@ function playerStats(sport, boxes) {
     if (e.log.length < (e.goalie ? 3 : PROP_MIN_GAMES[sport])) continue;
     const stats = {};
     for (const [sk, , , minMean] of model.PROPS[sport]) {
-      if (sk === 'sv' ? !(e.goalie || (sport === 'soccer' && e.pos === 'G')) : e.goalie) continue;
+      if (KEEPER_STATS.includes(sk) ? !(e.goalie || (sport === 'soccer' && e.pos === 'G')) : e.goalie) continue;
       const v = e.log.map(x => statVal(sport, x, sk)), n = v.length, mean = v.reduce((a, b) => a + b, 0) / n;
       if (mean >= minMean) stats[sk] = { n, mean, vr: v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) };
     }
@@ -279,6 +306,10 @@ function playerStats(sport, boxes) {
 function propActual(sport, box, p) {
   if (!box) return null;
   if (sport === 'hockey' && p.sk === 'sv') { const g = (box.goalies || []).find(x => x.id === p.playerId); return g && g.toi >= 50 ? g.sv : null; }
+  if (sport === 'baseball') { // batters and pitchers only when they started
+    const pl = (KEEPER_STATS.includes(p.sk) ? box.goalies || [] : box.players).find(x => x.id === p.playerId);
+    return pl && pl.st ? pl[p.sk] || 0 : null;
+  }
   const pl = (sport === 'football' ? box.sp || [] : box.players).find(x => x.id === p.playerId);
   if (!pl || (sport === 'soccer' && pl.w !== 1)) return null;
   return statVal(sport, pl, p.sk);
@@ -365,7 +396,10 @@ function settle(k, m, snap, cfg) {
   if (k === 'd') return mar === 0;
   if (k === 'dc1x') return mar >= 0; if (k === 'dcx2') return mar <= 0; if (k === 'dc12') return mar !== 0;
   if (k === 'dnb_h' || k === 'dnb_a') return mar === 0 ? null : (k === 'dnb_h') === (mar > 0);
-  if ((x = /^r_([hda])$/.exec(k))) return three(per(H, 3), per(A, 3), x[1]);
+  if ((x = /^r_([hda])$/.exec(k))) {
+    if (cfg.unit === 'runs') { if (!H?.per || !A?.per) return null; const extra = Math.max(H.per.length, A.per.length) > 9; return x[1] === 'd' ? extra : !extra && (x[1] === 'h' ? mar > 0 : mar < 0); }
+    return three(per(H, 3), per(A, 3), x[1]);
+  }
   if (k === 'pl_h_m' || k === 'hc_h_m') return mar >= 2; if (k === 'pl_a_p' || k === 'hc_a_p') return mar < 2;
   if (k === 'pl_a_m' || k === 'hc_a_m') return mar <= -2; if (k === 'pl_h_p' || k === 'hc_h_p') return mar > -2;
   if (k === 'ov' || k === 'un') return ou(tot, line('total'), k === 'ov');
@@ -375,12 +409,13 @@ function settle(k, m, snap, cfg) {
   if (k === 'wtn_h') return mar > 0 && as === 0; if (k === 'wtn_a') return mar < 0 && hs === 0;
   if (k === 'odd') return tot % 2 === 1; if (k === 'even') return tot % 2 === 0;
   if ((x = /^tt_([ha])_(ov|un)$/.exec(k))) return ou(x[1] === 'h' ? hs : as, line(`tt_${x[1]}`), x[2] === 'ov');
-  if ((x = /^p1_([hda])$/.exec(k))) return three(per(H, 1), per(A, 1), x[1]);
-  if (k === 'p1_ov' || k === 'p1_un') return per(H, 1) == null || per(A, 1) == null ? null : ou(per(H, 1) + per(A, 1), line('p1_total'), k === 'p1_ov');
+  const pn = cfg.p1?.n || 1;
+  if ((x = /^p1_([hda])$/.exec(k))) return three(per(H, pn), per(A, pn), x[1]);
+  if (k === 'p1_ov' || k === 'p1_un') return per(H, pn) == null || per(A, pn) == null ? null : ou(per(H, pn) + per(A, pn), line('p1_total'), k === 'p1_ov');
   const tsv = (b, sk) => b?.ts?.[sk] ?? null;
-  if ((x = /^(co|cd|sh|sot|fo|of|tk|sv|ht|bk|pim|reb|ast|tpm|to|stl|blk|yds|pyd|ryd|fd)_(ov|un)$/.exec(k))) { const a = tsv(H, x[1]), b = tsv(A, x[1]); return a == null || b == null ? null : ou(a + b, line(x[1]), x[2] === 'ov'); }
-  if ((x = /^(co|cd|sh|sot|fo|of|tk|sv|ht|bk|pim|reb|ast|tpm|to|stl|blk|yds|pyd|ryd|fd)_([hda])$/.exec(k))) { const a = tsv(H, x[1]), b = tsv(A, x[1]); return m.markets.some(q => q.key === `${x[1]}_d`) ? three(a, b, x[2]) : two(a, b, x[2]); }
-  if ((x = /^(co|cd|sh|sot|fo|of|tk|sv|ht|bk|pim|reb|ast|tpm|to|stl|blk|yds|pyd|ryd|fd)_([ha])_(ov|un)$/.exec(k))) return ou(tsv(x[2] === 'h' ? H : A, x[1]), line(`${x[1]}_${x[2]}`), x[3] === 'ov');
+  if ((x = /^(co|cd|sh|sot|fo|of|tk|sv|ht|bk|pim|reb|ast|tpm|to|stl|blk|yds|pyd|ryd|fd|hit|hr|so|bb)_(ov|un)$/.exec(k))) { const a = tsv(H, x[1]), b = tsv(A, x[1]); return a == null || b == null ? null : ou(a + b, line(x[1]), x[2] === 'ov'); }
+  if ((x = /^(co|cd|sh|sot|fo|of|tk|sv|ht|bk|pim|reb|ast|tpm|to|stl|blk|yds|pyd|ryd|fd|hit|hr|so|bb)_([hda])$/.exec(k))) { const a = tsv(H, x[1]), b = tsv(A, x[1]); return m.markets.some(q => q.key === `${x[1]}_d`) ? three(a, b, x[2]) : two(a, b, x[2]); }
+  if ((x = /^(co|cd|sh|sot|fo|of|tk|sv|ht|bk|pim|reb|ast|tpm|to|stl|blk|yds|pyd|ryd|fd|hit|hr|so|bb)_([ha])_(ov|un)$/.exec(k))) return ou(tsv(x[2] === 'h' ? H : A, x[1]), line(`${x[1]}_${x[2]}`), x[3] === 'ov');
   if (k === 'sp_h' || k === 'sp_a') { const v = mar + line('spread'); return v === 0 ? null : (k === 'sp_h') === (v > 0); }
   if ((x = /^asp_([ha])_(-?[\d.]+)$/.exec(k))) { const v = mar + +x[2]; return v === 0 ? null : (x[1] === 'h') === (v > 0); }
   if ((x = /^a(ov|un)_(-?[\d.]+)$/.exec(k))) return ou(tot, +x[2], x[1] === 'ov');
