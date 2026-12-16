@@ -1,0 +1,18 @@
+# Backup timer: asks for an update once an hour, in case the Cloudflare timer stops.
+# GitHub runs scheduled jobs when it can and skips many, and it switches this file off after
+# 60 days without activity in the repository. That is harmless: the Cloudflare timer and the
+# update itself don't depend on it. To switch it back on: Actions > Backup timer > Enable workflow.
+name: Backup timer
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  start-update:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run pages.yml --repo "${{ github.repository }}" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
