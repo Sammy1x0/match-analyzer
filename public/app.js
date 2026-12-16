@@ -34,7 +34,9 @@ async function init() {
   renderFixtures();
   $('#league').addEventListener('change', loadLeague);
   $('#go').addEventListener('click', () => startMatch());
-  $('#updated').textContent = 'Team data updated ' + new Date(index.generated).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const age = (Date.now() - new Date(index.generated)) / 3600000, upd = $('#updated');
+  upd.textContent = 'Team data updated ' + new Date(index.generated).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + (age > 3 ? ` (${Math.round(age)} hours ago: may be out of date)` : '');
+  upd.classList.toggle('stale', age > 3);
   await loadLeague();
 }
 
@@ -110,10 +112,15 @@ async function startMatch() {
   if (tennis ? !H.n || !A.n : !H.gp || !A.gp) { $('#out').innerHTML = `<div class="card err">${tennis ? 'One of these players has no matches on record yet' : 'One of these teams has not played a game this season yet'}, so there is nothing to model.</div>`; return; }
   const soon = d => new Date(d) - Date.now() < 10 * DAY;
   const fx = L.fixtures.find(f => f.h === homeId && f.a === awayId) || (tennis && L.fixtures.find(f => f.h === awayId && f.a === homeId)) || (H.next || []).filter(n => n.o === awayId).map(n => ({ id: n.id, d: n.d, h: n.ha === 'h' ? homeId : awayId }))[0] || null;
-  S = { homeId, awayId, neutral: $('#neutral').checked, fixture: fx, soon: !!fx && soon(fx.d), live: null, liveErr: null, odds: {}, lines: {}, avail: { [homeId]: {}, [awayId]: {} }, note: { [homeId]: {}, [awayId]: {} }, goalie: {}, bestOf: fx?.bo || 3, open: { Main: true } };
+  S = { homeId, awayId, neutral: $('#neutral').checked, fixture: fx, soon: !!fx && soon(fx.d), live: null, liveErr: null, odds: {}, lines: {}, avail: { [homeId]: {}, [awayId]: {} }, note: { [homeId]: {}, [awayId]: {} }, goalie: {}, bestOf: fx?.bo || 3, priceNote: null, open: { Main: true } };
   $('#go').disabled = true;
   $('#out').innerHTML = '<div class="card muted">Checking bookmaker lines, injuries and line-ups…</div>';
   if (S.soon && !tennis) { try { S.live = await fetchLive(fx.id); } catch (e) { S.liveErr = e.message; } }
+  if (tennis && fx?.odds) {
+    const flip = fx.h !== homeId;
+    S.odds.h = flip ? fx.odds.a : fx.odds.h; S.odds.a = flip ? fx.odds.h : fx.odds.a;
+    S.priceNote = `Match-winner prices are the middle price of ${fx.odds.n} bookmaker${fx.odds.n > 1 ? 's' : ''} (via Prop-Line)${L.pricesAt ? ', as of ' + new Date(L.pricesAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}; overwrite with your bookmaker's prices.`;
+  }
   $('#go').disabled = false;
   if (S.homeId !== $('#home').value || S.awayId !== $('#away').value) return;
 
@@ -328,7 +335,7 @@ function render() {
       <div class="scroll"><table class="mk props"><thead><tr><th>Player</th><th>Proj.</th><th>Line</th><th>Over</th><th>Under</th></tr></thead><tbody>${sec(H, 'home')}${sec(A, 'away')}</tbody></table></div></details>`;
   }
   html += `<div class="card"><h2>All markets: model vs bookmaker</h2>
-    <p class="note" style="margin-top:-4px">${S.live?.provider ? `Main lines prefilled from ${esc(S.live.provider)}; overwrite with your bookmaker's prices.` : 'Type your bookmaker\'s odds (decimal like 2.10, or American like +110) to see where the model disagrees.'} Change any line to match your bookmaker's.<br><b>Bookmaker</b> = the chance in their price with their margin taken out (once every outcome of a market has odds; with only some filled in it still includes the margin and is shown in grey). In testing on past games the bookmaker's chance was closer to what happened than the model's in every sport, so where the two differ a lot, the bookmaker is usually right.</p>
+    <p class="note" style="margin-top:-4px">${S.priceNote ? esc(S.priceNote) : S.live?.provider ? `Main lines prefilled from ${esc(S.live.provider)}; overwrite with your bookmaker's prices.` : 'Type your bookmaker\'s odds (decimal like 2.10, or American like +110) to see where the model disagrees.'} Change any line to match your bookmaker's.<br><b>Bookmaker</b> = the chance in their price with their margin taken out (once every outcome of a market has odds; with only some filled in it still includes the margin and is shown in grey). In testing on past games the bookmaker's chance was closer to what happened than the model's in every sport, so where the two differ a lot, the bookmaker is usually right.</p>
     ${mk}<div class="valuebox" id="value"></div>
     ${track?.winnerHit ? `<div class="track"><b>Track record this season (${esc(L.name)}, ${track.tested} matches replayed):</b> the model picked the winner ${pct(track.winnerHit)} of the time. The data feed has no bookmaker odds for tennis, so there is no profit-and-loss record: enter your own odds above to compare.</div>` : track && track.games ? `<div class="track"><b>Track record this season (${esc(L.name)}, ${track.games} games replayed):</b> the model picked the right result ${pct(track.modelHit)} of the time; the bookmaker's favourite won ${pct(track.marketHit)}.${track.bets ? ` Betting every spot where the model was at least 5% above the odds returned <b style="color:${track.roi >= 0 ? 'var(--good)' : 'var(--bad)'}">${track.roi >= 0 ? '+' : ''}${(track.roi * 100).toFixed(1)}%</b> per unit staked over ${track.bets} bets.` : ''}${track.games < 60 ? ' That is a small sample, so read it loosely.' : ''}</div>` : '<div class="track">Too few games in this competition to replay yet, so there is no track record for these picks.</div>'}
   </div>`;
@@ -403,7 +410,7 @@ function bookBar(bk) {
   if (hint) hint.innerHTML = '';
   const m = S.r.m, keys = m.pDraw != null ? ['h', 'd', 'a'] : ['h', 'a'];
   if (!keys.every(k => bk[k]?.fair)) {
-    const where = L.sport === 'tennis' ? 'The feed has no tennis prices. Type both players\' odds under Match winner below' : `${S.live?.provider ? 'Not every result price came through.' : 'No bookmaker prices for this match yet.'} Type the odds for every result under All markets below`;
+    const where = L.sport === 'tennis' ? 'No bookmaker prices for this match. Type both players\' odds under Match winner below' : `${S.live?.provider ? 'Not every result price came through.' : 'No bookmaker prices for this match yet.'} Type the odds for every result under All markets below`;
     el.innerHTML = ''; if (hint) hint.innerHTML = `<div class="blab nobk">Bookmaker: ${where} to see their chance here.</div>`; return;
   }
   el.innerHTML = `<div class="blab">Bookmaker (from the odds below, margin removed)</div><div class="pbar bk">${keys.map(k => `<div class="${k}" style="width:${bk[k].p * 100}%">${pct(bk[k].p)}</div>`).join('')}</div>`;

@@ -1,12 +1,12 @@
-# Refreshes the team data every hour and publishes the site to GitHub Pages.
-# (GitHub runs scheduled jobs on a best-effort basis and sometimes skips one, so hourly keeps
-# the data at most a few hours old even when some runs are dropped.)
+# Refreshes the team data and publishes the site to GitHub Pages.
+# GitHub starts scheduled jobs on a best-effort basis and drops many of them, so the timer asks four
+# times an hour; an outside web-cron service can also start it through workflow_dispatch.
 name: Update data and deploy site
 on:
   push:
     branches: [main]
   schedule:
-    - cron: '37 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +30,9 @@ jobs:
           key: game-records-${{ github.run_id }}
           restore-keys: game-records-
       - run: node build-data.js
+        env:
+          # Optional: tennis bookmaker prices. Without this secret the build skips them.
+          PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public

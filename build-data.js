@@ -13,6 +13,7 @@ const { LEAGUES, CUPS } = require('./competitions');
 const OUT = path.join(__dirname, 'public', 'data');
 const BOXES = { baseball: 60 }, BOXES_DEFAULT = 20; // recent games per team to read player records from
 const tennis = require('./tennis');
+const propline = require('./propline');
 const r3 = x => Math.round(x * 1000) / 1000;
 const HORIZON = 8, CUP_HORIZON = 45; // days ahead to list fixtures
 const ym = d => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -181,7 +182,9 @@ function trackRecords() {
   const tennisOk = [];
   if (!want.length || want.includes('tennis')) {
     try {
-      for (const data of await tennis.current()) {
+      const sets = await tennis.current();
+      console.log(await propline.addTennisPrices(sets));
+      for (const data of sets) {
         fs.writeFileSync(path.join(OUT, `${data.key}.json`), JSON.stringify(data)); tennisOk.push(data);
         console.log(`${data.name}: ${data.teams.length} players, ${data.fixtures.length} fixtures, ${(fs.statSync(path.join(OUT, `${data.key}.json`)).size / 1024).toFixed(0)} KB`);
       }

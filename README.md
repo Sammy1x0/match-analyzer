@@ -15,9 +15,11 @@ any edge the site shows.
 - `competitions.js` - the leagues and cups covered.
 - `lib.js` - data access and player-availability maths.
 - `tennis.js` - tennis match lists, player ratings, tuning and backtest.
+- `propline.js` - tennis bookmaker prices from Prop-Line, matched to the ESPN fixtures. Needs a free key in
+  the `PROPLINE_API_KEY` repository secret; without it the build skips tennis prices.
 - `strength.js` - league strengths for cup ties between clubs of different leagues.
-- `build-data.js` - builds `public/data/*.json`. A scheduled GitHub Action runs it every
-  hour and publishes `public/` to GitHub Pages. GitHub turns scheduled runs off in a public
+- `build-data.js` - builds `public/data/*.json`. A scheduled GitHub Action runs it (asked
+  four times an hour, because GitHub drops many scheduled runs) and publishes `public/` to GitHub Pages. GitHub turns scheduled runs off in a public
   repository after 60 days without a commit; re-enable it under the Actions tab if that happens.
 - `public/` - the site. It makes one live request per match for odds, injuries and line-ups.
 - `tune.js`, `tune-extras.js` - fit the model's settings on last season's games.
