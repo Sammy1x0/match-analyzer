@@ -259,7 +259,9 @@ function render() {
       <div class="xscore"><div class="l">${tennis ? 'Expected sets' : 'Expected score'}</div><div class="n">${f(m.expHome)} – ${f(m.expAway)}</div></div>
       <div class="team r">${logo(A)}<div><div class="nm">${esc(A.name)}</div><div class="rc">${esc(rec(A) + venue('away'))}</div></div></div>
     </div>
+    <div class="blab">Model</div>
     <div class="pbar"><div class="h" style="width:${m.pHome * 100}%">${pct(m.pHome)}</div>${m.pDraw != null ? `<div class="d" style="width:${m.pDraw * 100}%">${pct(m.pDraw)}</div>` : ''}<div class="a" style="width:${m.pAway * 100}%">${pct(m.pAway)}</div></div>
+    <div id="bkbar"></div>
     <div class="plegend"><span>${esc(H.name)} win</span>${m.pDraw != null ? '<span>Draw</span>' : ''}<span>${esc(A.name)} win</span></div>
     <div class="lean">${esc(read.lean)}</div>
     <p class="note" style="margin:10px 0 0">${when ? `Next meeting: ${esc(when)}${S.fixture.t ? ` (${esc(S.fixture.t)}${S.fixture.rd ? ', ' + esc(S.fixture.rd) : ''})` : ''}.` : 'No upcoming meeting found in the schedule; treating this as a hypothetical match.'}
@@ -309,23 +311,23 @@ function render() {
       rowsHtml += `<tr class="grp"><td colspan="6">${esc(g)}${meta.lineKey ? `<label class="ln">Line <input type="number" step="0.5" data-line="${esc(meta.lineKey)}" data-group="${esc(g)}" value="${meta.line}"></label>` : ''}${fam ? `<span class="fam">picks right ${pct(fam.hit)} of ${fam.n}</span>` : ''}</td></tr>`;
       for (const k of rows) rowsHtml += `<tr data-key="${esc(k.key)}" data-prob="${k.prob}" data-group="${esc(g)}"><td>${esc(k.label)}${k.isPick ? '<span class="tag pick">PICK</span>' : ''}</td>
         <td>${pct(k.prob, 1)}<span class="mini hide-s"><i style="width:${k.prob * 100}%"></i></span></td><td class="hide-s">${k.fair ? (k.fair > 99 ? '99+' : k.fair.toFixed(2)) : '–'}</td>
-        <td><input class="odds" type="text" inputmode="decimal" placeholder="odds" value="${S.odds[k.key] ?? ''}" aria-label="Bookmaker odds for ${esc(k.label)}"></td><td class="imp hide-s">–</td><td class="edge flat">–</td></tr>`;
+        <td><input class="odds" type="text" inputmode="decimal" placeholder="odds" value="${S.odds[k.key] ?? ''}" aria-label="Bookmaker odds for ${esc(k.label)}"></td><td class="imp">–</td><td class="edge flat">–</td></tr>`;
     }
     mk += `<details data-cat="${esc(cat)}" ${S.open[cat] ? 'open' : ''}><summary>${esc(cat)} <span class="muted">${cats[cat].length} market${cats[cat].length > 1 ? 's' : ''}</span></summary>
-      <div class="scroll"><table class="mk"><thead><tr><th>Outcome</th><th>Model</th><th class="hide-s">Fair odds</th><th>Your odds</th><th class="hide-s">Implied</th><th>Edge</th></tr></thead><tbody>${rowsHtml}</tbody></table></div></details>`;
+      <div class="scroll"><table class="mk"><thead><tr><th>Outcome</th><th>Model</th><th class="hide-s">Fair odds</th><th>Odds</th><th><span class="hide-s">Bookmaker</span><span class="show-s">Bookie</span></th><th>Edge</th></tr></thead><tbody>${rowsHtml}</tbody></table></div></details>`;
   }
   if (m.props?.length) {
     const prow = p => { const over = p.pOver >= p.pUnder; return `<tr data-prop="${esc(p.key)}"><td>${esc(p.player)} <span class="muted">${esc(p.stat.replace(/ \(.*/, ""))}</span></td><td>${p.mean.toFixed(p.mean < 10 ? 2 : 1)}</td>
       <td><input type="number" step="0.5" data-line="${esc(p.key)}" value="${p.line}" style="width:68px"></td>
-      <td data-key="${esc(p.key)}_o" data-prob="${p.pOver}">${pct(p.pOver)}${over ? '<span class="tag pick">PICK</span>' : ''}<br><input class="odds" type="text" inputmode="decimal" placeholder="odds" value="${S.odds[p.key + '_o'] ?? ''}" aria-label="Over odds"><span class="edge flat"></span></td>
-      <td data-key="${esc(p.key)}_u" data-prob="${p.pUnder}">${pct(p.pUnder)}${!over ? '<span class="tag pick">PICK</span>' : ''}<br><input class="odds" type="text" inputmode="decimal" placeholder="odds" value="${S.odds[p.key + '_u'] ?? ''}" aria-label="Under odds"><span class="edge flat"></span></td></tr>`; };
+      <td data-key="${esc(p.key)}_o" data-prob="${p.pOver}">${pct(p.pOver)}${over ? '<span class="tag pick">PICK</span>' : ''}<br><input class="odds" type="text" inputmode="decimal" placeholder="odds" value="${S.odds[p.key + '_o'] ?? ''}" aria-label="Over odds"><span class="imp"></span><span class="edge flat"></span></td>
+      <td data-key="${esc(p.key)}_u" data-prob="${p.pUnder}">${pct(p.pUnder)}${!over ? '<span class="tag pick">PICK</span>' : ''}<br><input class="odds" type="text" inputmode="decimal" placeholder="odds" value="${S.odds[p.key + '_u'] ?? ''}" aria-label="Under odds"><span class="imp"></span><span class="edge flat"></span></td></tr>`; };
     const sec = (t, side) => `<tr class="grp"><td colspan="5">${esc(t.name)}</td></tr>` + m.props.filter(p => p.side === side).map(prow).join('');
     mk += `<details data-cat="Player props" ${S.open['Player props'] ? 'open' : ''}><summary>Player props <span class="muted">${m.props.length} lines</span></summary>
       <p class="note">Projection = the player's average over recent games, scaled to how the team is expected to score. ${soccer ? 'Soccer lines assume the player starts. ' : ''}It does not shift a missing team-mate's share to others.</p>
       <div class="scroll"><table class="mk props"><thead><tr><th>Player</th><th>Proj.</th><th>Line</th><th>Over</th><th>Under</th></tr></thead><tbody>${sec(H, 'home')}${sec(A, 'away')}</tbody></table></div></details>`;
   }
   html += `<div class="card"><h2>All markets: model vs bookmaker</h2>
-    <p class="note" style="margin-top:-4px">${S.live?.provider ? `Main lines prefilled from ${esc(S.live.provider)}; overwrite with your bookmaker's prices.` : 'Type your bookmaker\'s odds (decimal like 2.10, or American like +110) to see where the model disagrees.'} Change any line to match your bookmaker's.</p>
+    <p class="note" style="margin-top:-4px">${S.live?.provider ? `Main lines prefilled from ${esc(S.live.provider)}; overwrite with your bookmaker's prices.` : 'Type your bookmaker\'s odds (decimal like 2.10, or American like +110) to see where the model disagrees.'} Change any line to match your bookmaker's.<br><b>Bookmaker</b> = the chance in their price with their margin taken out (once every outcome of a market has odds; with only some filled in it still includes the margin and is shown in grey). In testing on past games the bookmaker's chance was closer to what happened than the model's in every sport, so where the two differ a lot, the bookmaker is usually right.</p>
     ${mk}<div class="valuebox" id="value"></div>
     ${track?.winnerHit ? `<div class="track"><b>Track record this season (${esc(L.name)}, ${track.tested} matches replayed):</b> the model picked the winner ${pct(track.winnerHit)} of the time. The data feed has no bookmaker odds for tennis, so there is no profit-and-loss record: enter your own odds above to compare.</div>` : track && track.games ? `<div class="track"><b>Track record this season (${esc(L.name)}, ${track.games} games replayed):</b> the model picked the right result ${pct(track.modelHit)} of the time; the bookmaker's favourite won ${pct(track.marketHit)}.${track.bets ? ` Betting every spot where the model was at least 5% above the odds returned <b style="color:${track.roi >= 0 ? 'var(--good)' : 'var(--bad)'}">${track.roi >= 0 ? '+' : ''}${(track.roi * 100).toFixed(1)}%</b> per unit staked over ${track.bets} bets.` : ''}${track.games < 60 ? ' That is a small sample, so read it loosely.' : ''}</div>` : '<div class="track">Too few games in this competition to replay yet, so there is no track record for these picks.</div>'}
   </div>`;
@@ -380,22 +382,46 @@ function bind() {
   document.querySelectorAll('#out select[data-goalie]').forEach(s => s.addEventListener('change', () => { S.goalie[s.dataset.goalie] = s.value; compute(); }));
 }
 
+// The bookmaker's chance for every priced outcome. When every outcome of a market has a price,
+// the margin is taken out by scaling the prices' chances to add up to what the model's do (1 for
+// most markets, 2 for double chance); otherwise it is the raw chance in the price, margin included.
+function bookChances() {
+  const out = {}, prob = {}, groups = {};
+  document.querySelectorAll('#out [data-key]').forEach(el => { prob[el.dataset.key] = +el.dataset.prob; });
+  document.querySelectorAll('#out tr[data-key]').forEach(tr => (groups[tr.dataset.group] ||= []).push(tr.dataset.key));
+  document.querySelectorAll('#out td[data-key]').forEach(td => { const k = td.dataset.key; groups['prop ' + k.slice(0, -2)] ||= [k.slice(0, -2) + '_o', k.slice(0, -2) + '_u']; });
+  for (const keys of Object.values(groups)) {
+    const priced = keys.filter(k => S.odds[k]), full = keys.length > 1 && priced.length === keys.length;
+    const scale = full ? keys.reduce((s, k) => s + prob[k], 0) / keys.reduce((s, k) => s + 1 / S.odds[k], 0) : 1;
+    for (const k of priced) out[k] = { p: Math.min(1, scale / S.odds[k]), fair: full };
+  }
+  return out;
+}
+function bookBar(bk) {
+  const el = $('#bkbar'); if (!el || !S.r) return;
+  const m = S.r.m, keys = m.pDraw != null ? ['h', 'd', 'a'] : ['h', 'a'];
+  if (!keys.every(k => bk[k]?.fair)) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="blab">Bookmaker (from the odds below, margin removed)</div><div class="pbar bk">${keys.map(k => `<div class="${k}" style="width:${bk[k].p * 100}%">${pct(bk[k].p)}</div>`).join('')}</div>`;
+}
+
 function updateEdges() {
-  const found = [];
+  const found = [], bk = bookChances();
+  bookBar(bk);
   document.querySelectorAll('#out [data-key]').forEach(el => {
     const o = S.odds[el.dataset.key], p = +el.dataset.prob, imp = el.querySelector('.imp'), ed = el.querySelector('.edge');
-    if (!o) { if (imp) imp.textContent = '–'; ed.textContent = el.tagName === 'TR' ? '–' : ''; ed.className = 'edge flat'; return; }
+    if (!o) { if (imp) { imp.textContent = el.tagName === 'TR' ? '–' : ''; imp.className = 'imp'; } ed.textContent = el.tagName === 'TR' ? '–' : ''; ed.className = 'edge flat'; return; }
     const edge = p * o - 1;
-    if (imp) imp.textContent = pct(1 / o, 1);
+    const b = bk[el.dataset.key];
+    if (imp && b) { imp.textContent = (el.tagName === 'TR' ? '' : ' bookie ') + pct(b.p, 1); imp.className = 'imp' + (b.fair ? '' : ' raw'); imp.title = b.fair ? 'Bookmaker\'s chance, margin removed' : 'Includes the bookmaker\'s margin: enter odds for every outcome to remove it'; }
     ed.className = 'edge ' + (edge >= 0.03 ? 'pos' : edge < 0 ? 'neg' : 'flat');
-    ed.innerHTML = ' ' + (edge >= 0 ? '+' : '') + (edge * 100).toFixed(1) + '%' + (edge >= 0.05 && el.tagName === 'TR' ? '<span class="tag">MODEL HIGHER</span>' : '');
-    if (edge >= 0.03) { const label = el.tagName === 'TR' ? el.cells[0].childNodes[0].textContent : `${el.parentNode.cells[0].textContent.trim()} ${el.dataset.key.endsWith('_o') ? 'over' : 'under'}`; found.push({ label, edge, o, p }); }
+    ed.innerHTML = ' ' + (edge >= 0 ? '+' : '') + (edge * 100).toFixed(1) + '%' + (edge >= 0.05 && el.tagName === 'TR' ? '<span class="tag hide-s">MODEL HIGHER</span>' : '');
+    if (edge >= 0.03) { const label = el.tagName === 'TR' ? el.cells[0].childNodes[0].textContent : `${el.parentNode.cells[0].textContent.trim()} ${el.dataset.key.endsWith('_o') ? 'over' : 'under'}`; found.push({ label, edge, o, p, b: b?.p }); }
   });
   const box = $('#value'); if (!box) return;
   if (!Object.keys(S.odds).length) { box.innerHTML = '<span class="muted">Edge = how much the model expects back per 1 unit staked at that price, beyond break-even. Enter odds to see it.</span>'; return; }
   found.sort((a, b) => b.edge - a.edge);
   box.innerHTML = found.length
-    ? '<b>Where the model is higher than the odds:</b> ' + found.slice(0, 8).map(x => `${esc(x.label)} at ${x.o.toFixed(2)} (model ${pct(x.p)}, edge +${(x.edge * 100).toFixed(1)}%)`).join(' · ') + (found[0].edge > 0.2 ? '<br><span class="muted">An edge this large usually means the bookmaker knows something the model does not.</span>' : '')
+    ? '<b>Where the model is higher than the odds:</b> ' + found.slice(0, 8).map(x => `${esc(x.label)} at ${x.o.toFixed(2)} (model ${pct(x.p)}${x.b != null ? `, bookmaker ${pct(x.b)}` : ''}, edge +${(x.edge * 100).toFixed(1)}%)`).join(' · ') + (found[0].edge > 0.2 ? '<br><span class="muted">An edge this large usually means the bookmaker knows something the model does not.</span>' : '')
     : '<b>Nothing stands out at these prices.</b> <span class="muted">The model does not rate any entered outcome as better than its odds.</span>';
 }
 
