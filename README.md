@@ -5,6 +5,9 @@ MLB and tennis (ATP and WTA singles): win probabilities, expected score, a model
 every market, and a comparison with bookmaker odds. It adjusts for injuries, announced
 line-ups, goalies, starting pitchers, quarterbacks and rest.
 
+Everything about the project in one place (features, every market, accounts, results, history):
+[PROJECT.md](PROJECT.md).
+
 It is an analysis aid, not a source of guaranteed picks. The backtest in this repository
 shows how the model has done against bookmaker lines this season; read it before trusting
 any edge the site shows.

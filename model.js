@@ -200,7 +200,7 @@ function countMarkets(b, [prefix, name, cat], c, cc, opts, home, away) {
   }
   const ou = (dist, mean, sdv, line) => (big ? (() => { const o = 1 - normCdf((line - mean) / sdv); return { over: o, under: 1 - o }; })() : overUnder(dist, line));
   const line = lineOf(opts, prefix, halfLine(lh + la));
-  let g = b.group(`Total ${name}`, { lineKey: prefix, line, cat });
+  let g = b.group(/^total /i.test(name) ? `${name[0].toUpperCase()}${name.slice(1)} (both teams)` : `Total ${name}`, { lineKey: prefix, line, cat });
   const t = ou(tot, lh + la, Math.sqrt(sd(lh) ** 2 + sd(la) ** 2), line);
   g(`${prefix}_ov`, `Over ${line}`, t.over); g(`${prefix}_un`, `Under ${line}`, t.under);
   g = b.group(`Most ${name}`, { cat });
