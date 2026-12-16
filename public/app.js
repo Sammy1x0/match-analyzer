@@ -263,6 +263,7 @@ function render() {
     <div class="pbar"><div class="h" style="width:${m.pHome * 100}%">${pct(m.pHome)}</div>${m.pDraw != null ? `<div class="d" style="width:${m.pDraw * 100}%">${pct(m.pDraw)}</div>` : ''}<div class="a" style="width:${m.pAway * 100}%">${pct(m.pAway)}</div></div>
     <div id="bkbar"></div>
     <div class="plegend"><span>${esc(H.name)} win</span>${m.pDraw != null ? '<span>Draw</span>' : ''}<span>${esc(A.name)} win</span></div>
+    <div id="bkhint"></div>
     <div class="lean">${esc(read.lean)}</div>
     <p class="note" style="margin:10px 0 0">${when ? `Next meeting: ${esc(when)}${S.fixture.t ? ` (${esc(S.fixture.t)}${S.fixture.rd ? ', ' + esc(S.fixture.rd) : ''})` : ''}.` : 'No upcoming meeting found in the schedule; treating this as a hypothetical match.'}
       ${tennis ? `<label class="ln" style="margin-left:0">Format <select data-bo><option value="3" ${S.bestOf === 3 ? 'selected' : ''}>Best of 3 sets</option><option value="5" ${S.bestOf === 5 ? 'selected' : ''}>Best of 5 sets</option></select></label>` : ''}
@@ -378,7 +379,7 @@ function bind() {
   document.querySelectorAll('#out .seg button').forEach(b => b.addEventListener('click', () => {
     S.avail[b.dataset.team][b.dataset.pid] = +b.dataset.v; S.note[b.dataset.team][b.dataset.pid] = 'Set by you'; compute();
   }));
-  document.querySelectorAll('#out select[data-bo]').forEach(s => s.addEventListener('change', () => { S.bestOf = +s.value; S.lines = {}; S.odds = {}; compute(); }));
+  document.querySelectorAll('#out select[data-bo]').forEach(s => s.addEventListener('change', () => { S.bestOf = +s.value; S.lines = {}; S.odds = Object.fromEntries(Object.entries(S.odds).filter(([k]) => k === 'h' || k === 'a')); compute(); }));
   document.querySelectorAll('#out select[data-goalie]').forEach(s => s.addEventListener('change', () => { S.goalie[s.dataset.goalie] = s.value; compute(); }));
 }
 
@@ -398,9 +399,13 @@ function bookChances() {
   return out;
 }
 function bookBar(bk) {
-  const el = $('#bkbar'); if (!el || !S.r) return;
+  const el = $('#bkbar'), hint = $('#bkhint'); if (!el || !S.r) return;
+  if (hint) hint.innerHTML = '';
   const m = S.r.m, keys = m.pDraw != null ? ['h', 'd', 'a'] : ['h', 'a'];
-  if (!keys.every(k => bk[k]?.fair)) { el.innerHTML = ''; return; }
+  if (!keys.every(k => bk[k]?.fair)) {
+    const where = L.sport === 'tennis' ? 'The feed has no tennis prices. Type both players\' odds under Match winner below' : `${S.live?.provider ? 'Not every result price came through.' : 'No bookmaker prices for this match yet.'} Type the odds for every result under All markets below`;
+    el.innerHTML = ''; if (hint) hint.innerHTML = `<div class="blab nobk">Bookmaker: ${where} to see their chance here.</div>`; return;
+  }
   el.innerHTML = `<div class="blab">Bookmaker (from the odds below, margin removed)</div><div class="pbar bk">${keys.map(k => `<div class="${k}" style="width:${bk[k].p * 100}%">${pct(bk[k].p)}</div>`).join('')}</div>`;
 }
 
