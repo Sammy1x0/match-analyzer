@@ -22,6 +22,8 @@ any edge the site shows.
 - `public/` - the site. It makes one live request per match for odds, injuries and line-ups.
 - `tune.js`, `tune-extras.js` - fit the model's settings on last season's games.
 - `backtest.js` - replays this season and scores the model against what happened.
+- `blend.js` - tests whether mixing the model with bookmaker prices beats either alone (so far it does
+  not: the bookmaker price alone scores best in every sport).
 
 ## Run locally
 

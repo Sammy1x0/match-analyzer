@@ -9,3 +9,4 @@ backtest.log
 backtest.err
 prefetch-mlb.log
 tune-mlb.log
+blend.log
