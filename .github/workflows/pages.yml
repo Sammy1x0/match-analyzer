@@ -3,13 +3,15 @@
 # GitHub timer (backup-timer.yml) or by hand (Actions > Update data and deploy site > Run workflow).
 # It has no schedule of its own on purpose: GitHub switches off scheduled workflows in a public
 # repository after 60 days without activity, and this one must keep accepting the timer's requests.
+# It also keeps the pick history (history.js): picks are locked before each match and graded after,
+# on the pick-history branch. contents: write is only used to push to that branch.
 name: Update data and deploy site
 on:
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -20,6 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Get the pick history
+        id: get_history
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: pick-history
+          path: history
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -33,6 +42,23 @@ jobs:
         env:
           # Optional: tennis bookmaker prices. Without this secret the build skips them.
           PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
+      # Locks the picks of matches starting in the next 24 hours, grades finished ones, writes today's
+      # team news. If it fails, the site is still published (without new history).
+      - name: Lock, grade and review picks
+        id: history
+        continue-on-error: true
+        run: node history.js
+      - name: Save the pick history
+        if: steps.get_history.outcome == 'success' && steps.history.outcome == 'success'
+        continue-on-error: true
+        working-directory: history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git commit -q -m "Pick history update"
+          git push -q origin HEAD:pick-history
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public

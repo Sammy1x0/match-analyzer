@@ -138,7 +138,7 @@ async function current() {
   });
 }
 
-module.exports = { TOURS, loadMatches, walk, current };
+module.exports = { TOURS, loadMatches, monthMatches, walk, settle, current };
 
 if (require.main === module) (async () => {
   const year = new Date().getUTCFullYear(), base = model.SPORTS.tennis;

@@ -573,6 +573,117 @@ function run(sport, home, away, leagueAvg, opts = {}) {
   return cfg.type === 'poisson' ? poissonModel(cfg, home, away, leagueAvg, opts) : normalModel(cfg, home, away, leagueAvg, opts);
 }
 
-const API = { SPORTS, STATS, PROPS, eloUpdate, run, applyParams, countDist, overUnder, normCdf, halfLine, missingShare, goalieFactor, statusAvail };
+// ---------- One match, set up the way the site shows it ----------
+// Shared by the page (app.js) and the pick history (history.js), so the history records exactly
+// what the site showed. L = a competition's data file, teams = Map of its team entries by id.
+const DAY_MS = 86400000;
+function tally(games) { const o = { n: games.length, w: 0, d: 0, l: 0, gf: 0, ga: 0 }; for (const g of games) { o.gf += g.gf; o.ga += g.ga; o[g.gf > g.ga ? 'w' : g.gf < g.ga ? 'l' : 'd']++; } return o; }
+// Team numbers derived from the results list. soon: the match is a real upcoming fixture.
+function derive(L, teams, t, matchDate, soon) {
+  const pl = t.played || [], last = pl[pl.length - 1];
+  const res = g => (g.gf > g.ga ? 'W' : g.gf < g.ga ? 'L' : 'D');
+  const opps = pl.map(g => teams.get(g.o)?.strength).filter(Number.isFinite);
+  let streak = null;
+  if (last) { let n = 0; for (let i = pl.length - 1; i >= 0 && res(pl[i]) === res(last); i--) n++; streak = res(last) + n; }
+  const rest = last ? (matchDate - new Date(last.d)) / DAY_MS : null;
+  return {
+    recent: tally(pl.slice(-L.recentN)), form: pl.slice(-8).reverse().map(g => ({ ...g, res: res(g) })),
+    homeSplit: tally(pl.filter(g => g.ha === 'h')), awaySplit: tally(pl.filter(g => g.ha === 'a')),
+    sos: opps.length ? opps.reduce((a, b) => a + b, 0) / opps.length : null,
+    restDays: rest === null ? null : Math.max(0, Math.round(rest)), b2b: soon && rest !== null && rest < 1.5 ? 1 : 0, streak,
+    perFor: t.gp ? t.pf / t.gp : 0, perAgainst: t.gp ? t.pa / t.gp : 0,
+  };
+}
+const amDec = am => { am = parseFloat(am); return Number.isFinite(am) && am !== 0 ? (am > 0 ? 1 + am / 100 : 1 + 100 / -am) : null; };
+// The live part of a match from the feed's match summary: bookmaker lines, injuries, announced
+// line-ups, probable starters, and the latest headlines about either team.
+function parseLive(sum, L) {
+  const live = { odds: {}, lines: {}, injuries: {}, lineup: {}, provider: null };
+  const pc = (sum.pickcenter || [])[0];
+  if (pc) {
+    live.provider = pc.provider?.name || 'the data feed';
+    const put = (k, am) => { const d = amDec(am); if (d) live.odds[k] = +d.toFixed(3); };
+    put('h', pc.homeTeamOdds?.moneyLine); put('a', pc.awayTeamOdds?.moneyLine); put('d', pc.drawOdds?.moneyLine);
+    const tot = parseFloat(pc.overUnder), sp = parseFloat(pc.spread);
+    if (Number.isFinite(tot)) { live.lines.total = tot; put('ov', pc.overOdds); put('un', pc.underOdds); }
+    if (Number.isFinite(sp) && L.type === 'normal') { live.lines.spread = sp; put('sp_h', pc.homeTeamOdds?.spreadOdds); put('sp_a', pc.awayTeamOdds?.spreadOdds); }
+  }
+  const comps = sum.header?.competitions?.[0]?.competitors || [];
+  for (const c of comps) { const p = c.probables?.[0]?.athlete?.id; if (p && (c.team?.id || c.id)) (live.probable ||= {})[c.team?.id || c.id] = p; }
+  for (const t of sum.injuries || []) if (t.team?.id) live.injuries[t.team.id] = (t.injuries || []).filter(i => i.athlete?.id).map(i => ({ id: i.athlete.id, name: i.athlete.displayName, status: i.status || i.type?.description || '' }));
+  for (const r of sum.rosters || []) if (r.team?.id && Array.isArray(r.roster) && r.roster.filter(e => e.starter).length >= 11) {
+    live.lineup[r.team.id] = Object.fromEntries(r.roster.filter(e => e.athlete?.id).map(e => [e.athlete.id, e.starter ? 1 : 0.3]));
+  }
+  const ids = comps.map(c => String(c.team?.id || c.id)), seen = new Set(), news = [];
+  const add = a => { if (!a?.headline || seen.has(a.headline)) return; seen.add(a.headline); news.push({ h: a.headline, d: a.published || a.lastModified || null, u: a.links?.web?.href || null, ty: a.type || '' }); };
+  if (sum.article?.type === 'Preview') add(sum.article);
+  for (const a of sum.news?.articles || []) if ((a.categories || []).some(c => c.type === 'team' && ids.includes(String(c.teamId)))) add(a);
+  live.news = news.slice(0, 6);
+  return live;
+}
+// Starting point for a match: prices and lines from the feed (or Prop-Line for tennis), who is
+// available from the line-up or injury report, and the likely starting goalie or pitcher.
+function matchSetup(L, H, A, fx, live) {
+  const st = { odds: {}, lines: {}, avail: { [H.id]: {}, [A.id]: {} }, note: { [H.id]: {}, [A.id]: {} }, goalie: {}, bestOf: fx?.bo || 3 };
+  if (L.sport === 'tennis' && fx?.odds) { const flip = fx.h !== H.id; st.odds.h = flip ? fx.odds.a : fx.odds.h; st.odds.a = flip ? fx.odds.h : fx.odds.a; }
+  for (const t of [H, A]) {
+    const lineup = live?.lineup[t.id], inj = live?.injuries[t.id] || [];
+    for (const p of t.profile?.players || []) {
+      if (lineup) { st.avail[t.id][p.id] = lineup[p.id] ?? 0; st.note[t.id][p.id] = lineup[p.id] === 1 ? 'Starting' : lineup[p.id] ? 'On the bench' : 'Not in squad'; }
+      else { const i = inj.find(x => x.id === p.id); st.avail[t.id][p.id] = i ? statusAvail(i.status) : 1; if (i) st.note[t.id][p.id] = i.status; }
+    }
+    const gs = t.profile?.goalies || [];
+    const g = gs.find(x => x.id === live?.probable?.[t.id]) || gs.find(x => { const i = inj.find(y => y.id === x.id); return !i || statusAvail(i.status) > 0; }) || gs[0];
+    if (g) st.goalie[t.id] = g.id;
+  }
+  if (live) { Object.assign(st.odds, live.odds); Object.assign(st.lines, live.lines); }
+  return st;
+}
+// Run the model for a match. st = {lines, avail, goalie, bestOf}; o = {neutral, matchDate, soon}.
+function analyse(L, teams, H, A, st, o) {
+  const dH = derive(L, teams, H, o.matchDate, o.soon), dA = derive(L, teams, A, o.matchDate, o.soon);
+  if (L.sport === 'tennis') {
+    const m = run('tennis', { name: H.name, elo: H.elo }, { name: A.name, elo: A.elo }, null, { bestOf: st.bestOf, tour: L.key, lines: st.lines });
+    return { H, A, dH, dA, m, avail: null, baseAvg: null };
+  }
+  const input = (t, d) => ({ name: t.name, gp: t.gp, pf: t.pf, pa: t.pa, recent: { n: d.recent.n, gf: d.recent.gf, ga: d.recent.ga }, ...(L.cup ? { avg: t.avg, k: t.k } : {}) });
+  const baseAvg = L.cup ? (H.avg + A.avg) / 2 : L.leagueAvg;
+  const side = (t, d) => ({ missing: missingShare(t.profile, st.avail[t.id]), goalieFactor: goalieFactor(t.profile, st.goalie[t.id]), b2b: d.b2b });
+  const opts = { neutral: o.neutral, lines: st.lines, avail: { home: side(H, dH), away: side(A, dA) } };
+  opts.counts = {};
+  for (const [k] of STATS[L.sport]) {
+    const ch = H.counts?.[k], ca = A.counts?.[k], ah = L.cup ? H.savg?.[k] : L.statsAvg?.[k], aa = L.cup ? A.savg?.[k] : L.statsAvg?.[k];
+    if (ch?.n >= 4 && ca?.n >= 4 && ah && aa) opts.counts[k] = { home: { ...ch, avg: ah }, away: { ...ca, avg: aa }, avg: (ah + aa) / 2 };
+  }
+  // Props only for players marked available; a goalie's saves only if he is the chosen starter.
+  const ok = t => (t.props || []).filter(p => (p.goalie ? p.id === st.goalie[t.id] : (st.avail[t.id][p.id] ?? 1) >= 0.5));
+  if (H.props?.length || A.props?.length) opts.props = { home: ok(H), away: ok(A) };
+  const m = run(L.sport, input(H, dH), input(A, dA), baseAvg, opts);
+  return { H, A, dH, dA, m, avail: opts.avail, baseAvg };
+}
+// The model's pick in every market (its most likely outcome) and every player line, most confident
+// first. topPicks: the "most confident picks" the page lists and the history grades: 55% or more, at
+// most 12, of which at most 4 player lines and 1 per player stat, so near-certain lines such as
+// "under 0.5 assists" do not crowd out the main markets.
+const TOP_MIN = 0.55, TOP_N = 12, TOP_PROPS = 4;
+function pickList(m) {
+  const byGroup = {}, out = [];
+  for (const k of m.markets) (byGroup[k.group] ||= []).push(k);
+  for (const [g, rows] of Object.entries(byGroup)) if (m.groups[g].pick) { const p = rows.reduce((b, r) => (r.prob > b.prob ? r : b)); out.push({ g, key: p.key, label: p.label, prob: p.prob }); }
+  for (const p of m.props || []) { const over = p.pOver >= p.pUnder; out.push({ g: `${p.player}: ${p.stat.replace(/ \(.*/, '').toLowerCase()}`, key: p.key + (over ? '_o' : '_u'), label: `${over ? 'Over' : 'Under'} ${p.line}`, prob: Math.max(p.pOver, p.pUnder), prop: p }); }
+  return out.sort((a, b) => b.prob - a.prob);
+}
+function topPicks(m) {
+  const out = [], stats = new Set(); let props = 0;
+  for (const p of pickList(m)) {
+    if (p.prob < TOP_MIN || out.length >= TOP_N) break;
+    if (p.prop) { if (props >= TOP_PROPS || stats.has(p.prop.stat)) continue; props++; stats.add(p.prop.stat); }
+    out.push(p);
+  }
+  return out;
+}
+
+const API = { SPORTS, STATS, PROPS, eloUpdate, run, applyParams, countDist, overUnder, normCdf, halfLine, missingShare, goalieFactor, statusAvail,
+  tally, derive, parseLive, matchSetup, analyse, pickList, topPicks };
 if (IS_NODE) module.exports = API; else globalThis.Model = API;
 })();

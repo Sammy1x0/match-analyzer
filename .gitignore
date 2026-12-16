@@ -10,3 +10,6 @@ backtest.err
 prefetch-mlb.log
 tune-mlb.log
 blend.log
+history/
+public/data/history.json
+public/data/news.json
