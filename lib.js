@@ -44,7 +44,14 @@ async function loadGames(key, sport, which = 'cur') {
   const first = await get(base(ids[0])), curYear = first.season.year;
   // Out of season the default schedule is next year's, with nothing played yet: then "this season" is the one just finished.
   const off = sport !== 'soccer' && !(first.events || []).some(e => e.competitions?.[0]?.status?.type?.completed);
-  const year = which === 'prev' ? curYear - 1 : off ? curYear : null;
+  let year = which === 'prev' ? curYear - 1 : null;
+  if (off) {
+    // Normally the season just finished is curYear; if the feed has already rolled over to a season
+    // with nothing played yet, step back one.
+    const probe = await get(base(ids[0]) + `?season=${curYear}&seasontype=2`).catch(() => ({}));
+    const last = (probe.events || []).some(e => e.competitions?.[0]?.status?.type?.completed) ? curYear : curYear - 1;
+    year = which === 'prev' ? last - 1 : last;
+  }
   const qs = [year ? `season=${year}` : '', sport === 'soccer' ? '' : 'seasontype=2'].filter(Boolean).join('&');
   const games = new Map();
   await pool(ids, 6, async id => {

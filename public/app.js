@@ -104,10 +104,10 @@ async function fetchLive(eventId) {
 
 async function startMatch() {
   const homeId = $('#home').value, awayId = $('#away').value;
-  if (!homeId || homeId === awayId) { $('#out').innerHTML = '<div class="card err">Pick two different teams.</div>'; return; }
-  const H = teamMap.get(homeId), A = teamMap.get(awayId);
   const tennis = L.sport === 'tennis';
-  if (tennis ? !H.n || !A.n : !H.gp || !A.gp) { $('#out').innerHTML = '<div class="card err">One of these teams has not played a game this season yet, so there is nothing to model.</div>'; return; }
+  if (!homeId || homeId === awayId) { $('#out').innerHTML = `<div class="card err">Pick two different ${tennis ? 'players' : 'teams'}.</div>`; return; }
+  const H = teamMap.get(homeId), A = teamMap.get(awayId);
+  if (tennis ? !H.n || !A.n : !H.gp || !A.gp) { $('#out').innerHTML = `<div class="card err">${tennis ? 'One of these players has no matches on record yet' : 'One of these teams has not played a game this season yet'}, so there is nothing to model.</div>`; return; }
   const soon = d => new Date(d) - Date.now() < 10 * DAY;
   const fx = L.fixtures.find(f => f.h === homeId && f.a === awayId) || (tennis && L.fixtures.find(f => f.h === awayId && f.a === homeId)) || (H.next || []).filter(n => n.o === awayId).map(n => ({ id: n.id, d: n.d, h: n.ha === 'h' ? homeId : awayId }))[0] || null;
   S = { homeId, awayId, neutral: $('#neutral').checked, fixture: fx, soon: !!fx && soon(fx.d), live: null, liveErr: null, odds: {}, lines: {}, avail: { [homeId]: {}, [awayId]: {} }, note: { [homeId]: {}, [awayId]: {} }, goalie: {}, bestOf: fx?.bo || 3, open: { Main: true } };

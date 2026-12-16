@@ -49,7 +49,14 @@ function parseEvents(events, teamId) {
 
 async function buildLeague(lg) {
   const cfg = model.SPORTS[lg.sport];
-  const st = await lib.get(`/v2/sports/${lg.sport}/${lg.key}/standings`);
+  let st = await lib.get(`/v2/sports/${lg.sport}/${lg.key}/standings`);
+  // Out of season the feed can roll over to a season with no games (or no table) yet: then use the
+  // most recent season that has been played.
+  const anyPlayed = s => lib.collect(s).some(e => (e.stats || []).some(x => /^(wins|losses|gamesPlayed)$/.test(x.name) && x.value > 0));
+  if (lg.sport !== 'soccer' && !anyPlayed(st)) {
+    const y = new Date().getUTCFullYear();
+    for (const year of [y, y - 1]) { const s2 = await lib.get(`/v2/sports/${lg.sport}/${lg.key}/standings?season=${year}`).catch(() => null); if (s2 && anyPlayed(s2)) { st = s2; break; } }
+  }
   const seen = new Set(), teams = [];
   for (const e of lib.collect(st)) {
     if (!e.team || seen.has(e.team.id)) continue;
@@ -67,7 +74,12 @@ async function buildLeague(lg) {
     const sc = await lib.get(base);
     let events = sc.events || [];
     // Out of season the default schedule is next year's: take the results from the season just finished.
-    if (lg.sport !== 'soccer' && !events.some(e => e.competitions?.[0]?.status?.type?.completed) && sc.season?.year) events = events.concat((await lib.get(`${base}?season=${sc.season.year}&seasontype=2`).catch(() => ({ events: [] }))).events || []);
+    if (lg.sport !== 'soccer' && !events.some(e => e.competitions?.[0]?.status?.type?.completed) && sc.season?.year) {
+      for (const year of [sc.season.year, sc.season.year - 1]) {
+        const more = (await lib.get(`${base}?season=${year}&seasontype=2`).catch(() => ({ events: [] }))).events || [];
+        if (more.some(e => e.competitions?.[0]?.status?.type?.completed)) { events = events.concat(more); break; }
+      }
+    }
     if (lg.sport === 'soccer') events = events.concat((await lib.get(base + '?fixture=true').catch(() => ({ events: [] }))).events || []);
     const { played, upcoming } = parseEvents(events, t.id);
     t.played = played; t.next = upcoming.slice(0, 3);

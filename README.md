@@ -17,7 +17,8 @@ any edge the site shows.
 - `tennis.js` - tennis match lists, player ratings, tuning and backtest.
 - `strength.js` - league strengths for cup ties between clubs of different leagues.
 - `build-data.js` - builds `public/data/*.json`. A scheduled GitHub Action runs it every
-  four hours and publishes `public/` to GitHub Pages.
+  hour and publishes `public/` to GitHub Pages. GitHub turns scheduled runs off in a public
+  repository after 60 days without a commit; re-enable it under the Actions tab if that happens.
 - `public/` - the site. It makes one live request per match for odds, injuries and line-ups.
 - `tune.js`, `tune-extras.js` - fit the model's settings on last season's games.
 - `backtest.js` - replays this season and scores the model against what happened.
