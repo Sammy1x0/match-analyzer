@@ -29,8 +29,10 @@ asks GitHub to run the update every 30 minutes. It needs a GitHub token that can
 start updates in this repository.
 
 **Step 1, the GitHub token** (on github.com):
-1. Profile picture, then Settings, then Developer settings, then Personal access tokens, then
-   Fine-grained tokens, then Generate new token.
+1. Open this link, which fills in most of the form:
+   https://github.com/settings/personal-access-tokens/new?name=match-analyzer+timer&description=Lets+the+Cloudflare+timer+start+site+updates&expires_in=none&actions=write
+   (Or: profile picture, then Settings, then Developer settings, then Personal access tokens,
+   then Fine-grained tokens, then Generate new token.)
 2. Token name: `match-analyzer timer`. Expiration: your choice (see "Token expiry" below).
    Resource owner: Sammy1x0. Repository access: Only select repositories, then pick
    `match-analyzer`.
@@ -40,10 +42,11 @@ start updates in this repository.
 
 **Step 2, the Worker** (on dash.cloudflare.com, free account). Cloudflare renames buttons now
 and then, so the names may differ slightly:
-1. Workers & Pages, then Create application, then the "Hello World" Worker template.
+1. Workers & Pages (https://dash.cloudflare.com/?to=/:account/workers-and-pages), then Create application, then the "Hello World" Worker template.
    Name it `match-analyzer-timer`, then Deploy.
 2. On the Worker, Edit code. Delete everything there and paste all of `cloudflare-timer.js`
-   (open it in this repository, tap Raw, select all, copy). Deploy.
+   (open https://raw.githubusercontent.com/Sammy1x0/match-analyzer/main/cloudflare-timer.js ,
+   select all, copy). Deploy.
 3. Back on the Worker: Settings, then Variables and Secrets, then Add. Type: Secret.
    Name: `GITHUB_TOKEN`. Value: the token from step 1. Deploy.
 4. Settings, then Triggers, then Cron Triggers, then add one with the cron expression
