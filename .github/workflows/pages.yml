@@ -1,5 +1,5 @@
 # Refreshes the team data and publishes the site to GitHub Pages.
-# Started by: a code change, the Cloudflare timer (cloudflare-timer.js, every 30 minutes), the backup
+# Started by: a code change, the Cloudflare timer (cloudflare-timer.js, every 15 minutes), the backup
 # GitHub timer (backup-timer.yml) or by hand (Actions > Update data and deploy site > Run workflow).
 # It has no schedule of its own on purpose: GitHub switches off scheduled workflows in a public
 # repository after 60 days without activity, and this one must keep accepting the timer's requests.

@@ -1,5 +1,6 @@
 // Match Analyzer front end. Reads the prebuilt data files, runs the model in the browser,
-// and makes one live request per match for bookmaker lines, injuries and line-ups.
+// and makes one live request per match for bookmaker lines, injuries and line-ups. Each match you
+// open is saved on the device (localStorage), so opening it again is instant.
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (p, d = 0) => (p * 100).toFixed(d) + '%';
@@ -9,8 +10,36 @@ const DAY = 86400000;
 
 let index = null, L = null, teamMap = new Map(), FX = [], fxDay = null;
 const dayKey = d => new Date(d).toDateString();
-// Per-match state. avail: teamId -> playerId -> 0..1. set: ids the user changed by hand.
+// Per-match state. avail: teamId -> playerId -> 0..1. mine: what the user changed by hand.
 let S = null;
+const LEAGUES = new Map(); // league files already loaded on this visit
+
+// ---------- Saved matches: every match you open is kept on this device ----------
+// The checked details (odds, injuries, line-ups) and your own changes (odds you typed, lines, who
+// is in or out, the starter, best of) come straight back when you open the match again.
+const SAVE_KEY = 'match-analyzer-saved-v1';
+let SAVED = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; } })();
+const matchKey = (c, h, a) => `${c}|${h}|${a}`;
+const newMine = () => ({ odds: {}, lines: {}, avail: {}, goalie: {}, bestOf: null });
+// How long checked details count as current: an hour while the match is more than a day away
+// (little changes), 15 minutes nearer the time (line-ups and prices move).
+const freshFor = fx => (fx && new Date(fx.d) - Date.now() > DAY ? 3600000 : 900000);
+function saveMatch() {
+  if (!S || !L) return;
+  SAVED[matchKey(L.key, S.homeId, S.awayId)] = { opened: Date.now(), d: S.fixture?.d || null, live: S.live, liveAt: S.liveAt, mine: S.mine };
+  const cut = Date.now() - DAY; // forget matches that started more than a day ago; keep the latest 60
+  SAVED = Object.fromEntries(Object.entries(SAVED).filter(([, r]) => !r.d || new Date(r.d) > cut).sort((x, y) => y[1].opened - x[1].opened).slice(0, 60));
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(SAVED)); } catch { /* storage full or blocked: the app still works, it just doesn't remember */ }
+  renderSaved();
+}
+let saveTimer = null;
+const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveMatch, 400); };
+function renderSaved() {
+  const box = $('#saved'); if (!box) return;
+  const list = FX.filter(f => SAVED[matchKey(f.c, f.h, f.a)]).sort((a, b) => new Date(a.d) - new Date(b.d)).slice(0, 12);
+  box.innerHTML = list.length ? `<div class="fxc" style="margin-top:0">Your matches <span style="text-transform:none;letter-spacing:0">(saved on this device)</span></div><div class="days saved">${list.map((f, i) => `<button data-i="${i}">${esc(f.hn)} v ${esc(f.an)} <span class="muted">${esc(new Date(f.d).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}</span></button>`).join('')}</div>` : '';
+  box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => openFixture(list[+b.dataset.i])));
+}
 
 // Accepts decimal odds (2.10) or American odds (+110 / -150).
 function parseOdds(s) {
@@ -31,7 +60,7 @@ async function init() {
   const have = new Set(FX.map(f => f.c));
   $('#fcomp').innerHTML = '<option value="">All competitions</option>' + grp('Soccer leagues', l => l.sport === 'soccer' && !l.cup && have.has(l.key)) + grp('Soccer cups', l => l.cup && have.has(l.key)) + grp('Basketball, American football, hockey, baseball, tennis', l => l.sport !== 'soccer' && have.has(l.key));
   $('#fcomp').addEventListener('change', () => { fxDay = null; renderFixtures(); });
-  renderFixtures();
+  renderFixtures(); renderSaved();
   $('#league').addEventListener('change', loadLeague);
   $('#go').addEventListener('click', () => startMatch());
   const age = (Date.now() - new Date(index.generated)) / 3600000, upd = $('#updated');
@@ -43,7 +72,8 @@ async function init() {
 async function loadLeague() {
   const key = $('#league').value;
   $('#out').innerHTML = '';
-  const data = await getJSON(`data/${key}.json`);
+  const hit = LEAGUES.get(key), data = hit && Date.now() - hit.at < 900000 ? hit.data : await getJSON(`data/${key}.json`);
+  if (!hit || hit.data !== data) LEAGUES.set(key, { data, at: Date.now() });
   if (key !== $('#league').value) return;
   L = data; teamMap = new Map(L.teams.map(t => [t.id, t]));
   const opts = L.teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
@@ -104,7 +134,8 @@ async function fetchLive(eventId) {
   return live;
 }
 
-async function startMatch() {
+// force: check the odds, injuries and line-ups again even if the saved ones are recent.
+async function startMatch(force) {
   const homeId = $('#home').value, awayId = $('#away').value;
   const tennis = L.sport === 'tennis';
   if (!homeId || homeId === awayId) { $('#out').innerHTML = `<div class="card err">Pick two different ${tennis ? 'players' : 'teams'}.</div>`; return; }
@@ -112,10 +143,17 @@ async function startMatch() {
   if (tennis ? !H.n || !A.n : !H.gp || !A.gp) { $('#out').innerHTML = `<div class="card err">${tennis ? 'One of these players has no matches on record yet' : 'One of these teams has not played a game this season yet'}, so there is nothing to model.</div>`; return; }
   const soon = d => new Date(d) - Date.now() < 10 * DAY;
   const fx = L.fixtures.find(f => f.h === homeId && f.a === awayId) || (tennis && L.fixtures.find(f => f.h === awayId && f.a === homeId)) || (H.next || []).filter(n => n.o === awayId).map(n => ({ id: n.id, d: n.d, h: n.ha === 'h' ? homeId : awayId }))[0] || null;
-  S = { homeId, awayId, neutral: $('#neutral').checked, fixture: fx, soon: !!fx && soon(fx.d), live: null, liveErr: null, odds: {}, lines: {}, avail: { [homeId]: {}, [awayId]: {} }, note: { [homeId]: {}, [awayId]: {} }, goalie: {}, bestOf: fx?.bo || 3, priceNote: null, open: { Main: true } };
-  $('#go').disabled = true;
-  $('#out').innerHTML = '<div class="card muted">Checking bookmaker lines, injuries and line-ups…</div>';
-  if (S.soon && !tennis) { try { S.live = await fetchLive(fx.id); } catch (e) { S.liveErr = e.message; } }
+  const rec = SAVED[matchKey(L.key, homeId, awayId)];
+  S = { homeId, awayId, neutral: $('#neutral').checked, fixture: fx, soon: !!fx && soon(fx.d), live: null, liveAt: null, fromSave: false, checkErr: null, liveErr: null, odds: {}, lines: {}, avail: { [homeId]: {}, [awayId]: {} }, note: { [homeId]: {}, [awayId]: {} }, goalie: {}, bestOf: fx?.bo || 3, priceNote: null, open: { Main: true }, mine: rec?.mine ? JSON.parse(JSON.stringify(rec.mine)) : newMine() };
+  if (S.soon && !tennis) {
+    if (!force && rec?.live && Date.now() - rec.liveAt < freshFor(fx)) { S.live = rec.live; S.liveAt = rec.liveAt; S.fromSave = true; }
+    else {
+      $('#go').disabled = true;
+      $('#out').innerHTML = '<div class="card muted">Checking bookmaker lines, injuries and line-ups…</div>';
+      try { S.live = await fetchLive(fx.id); S.liveAt = Date.now(); }
+      catch (e) { if (rec?.live) { S.live = rec.live; S.liveAt = rec.liveAt; S.fromSave = true; S.checkErr = e.message; } else S.liveErr = e.message; }
+    }
+  }
   if (tennis && fx?.odds) {
     const flip = fx.h !== homeId;
     S.odds.h = flip ? fx.odds.a : fx.odds.h; S.odds.a = flip ? fx.odds.h : fx.odds.a;
@@ -136,8 +174,16 @@ async function startMatch() {
     if (g) S.goalie[t.id] = g.id;
   }
   if (S.live) { Object.assign(S.odds, S.live.odds); Object.assign(S.lines, S.live.lines); }
+  // Your own changes from last time win over the feed's.
+  const mine = S.mine;
+  if (mine.bestOf) S.bestOf = mine.bestOf;
+  Object.assign(S.lines, mine.lines);
+  for (const [k, v] of Object.entries(mine.odds)) if (v == null) delete S.odds[k]; else S.odds[k] = v;
+  for (const [t, ps] of Object.entries(mine.avail)) if (S.avail[t]) for (const [p, v] of Object.entries(ps)) { S.avail[t][p] = v; S.note[t][p] = 'Set by you'; }
+  for (const [t, g] of Object.entries(mine.goalie)) if (S.avail[t]) S.goalie[t] = g;
   compute();
 }
+const hasMine = m => Object.values(m.odds).some(v => v != null) || Object.keys(m.lines).length > 0 || Object.values(m.avail).some(o => Object.keys(o).length) || Object.keys(m.goalie).length > 0 || !!m.bestOf;
 
 // ---------- Team numbers derived from the results list ----------
 function tally(games) { const o = { n: games.length, w: 0, d: 0, l: 0, gf: 0, ga: 0 }; for (const g of games) { o.gf += g.gf; o.ga += g.ga; o[g.gf > g.ga ? 'w' : g.gf < g.ga ? 'l' : 'd']++; } return o; }
@@ -275,7 +321,8 @@ function render() {
     <p class="note" style="margin:10px 0 0">${when ? `Next meeting: ${esc(when)}${S.fixture.t ? ` (${esc(S.fixture.t)}${S.fixture.rd ? ', ' + esc(S.fixture.rd) : ''})` : ''}.` : 'No upcoming meeting found in the schedule; treating this as a hypothetical match.'}
       ${tennis ? `<label class="ln" style="margin-left:0">Format <select data-bo><option value="3" ${S.bestOf === 3 ? 'selected' : ''}>Best of 3 sets</option><option value="5" ${S.bestOf === 5 ? 'selected' : ''}>Best of 5 sets</option></select></label>` : ''}
       ${S.fixture && S.fixture.h !== H.id && !tennis ? ` Note: the schedule lists ${esc(A.name)} as the home side.` : ''}
-      ${S.liveErr ? ' Live lines and injuries could not be loaded, so none are applied.' : ''}</p></div>`;
+      ${S.liveErr ? ' Live lines and injuries could not be loaded, so none are applied.' : ''}</p>
+    ${savedNote()}</div>`;
 
   // Picks: the most likely outcome in every market, most confident first
   const byGroup = {};
@@ -367,27 +414,45 @@ function render() {
   window.scrollTo(0, scrollY);
   bind();
   updateEdges();
+  saveMatch();
+}
+
+// The line under the match saying what is saved, with buttons to check again or clear your changes.
+function savedNote() {
+  const t = x => new Date(x).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), parts = [];
+  if (S.liveAt) parts.push(S.fromSave
+    ? `Odds, injuries and line-ups as checked at ${t(S.liveAt)}${S.checkErr ? ' (checking again just failed)' : ''}. <button class="lnk" data-refresh>Check again</button>`
+    : `Odds, injuries and line-ups checked at ${t(S.liveAt)} and saved on this device, so this match opens straight away next time. <button class="lnk" data-refresh>Check again</button>`);
+  if (hasMine(S.mine)) parts.push(`Your own odds and changes are saved too. <button class="lnk" data-reset>Clear my changes</button>`);
+  else if (!S.liveAt) parts.push('Anything you change here (odds, lines, who is in or out) is saved on this device for next time.');
+  return `<p class="note saved-note">${parts.join(' ')}</p>`;
 }
 
 function bind() {
   document.querySelectorAll('#out input.odds').forEach(inp => inp.addEventListener('input', () => {
     const key = inp.closest('[data-key]').dataset.key, v = parseOdds(inp.value);
-    if (v) S.odds[key] = v; else delete S.odds[key];
-    updateEdges();
+    if (v) { S.odds[key] = v; S.mine.odds[key] = v; } else { delete S.odds[key]; S.mine.odds[key] = null; }
+    updateEdges(); saveSoon();
   }));
   document.querySelectorAll('#out input[data-line]').forEach(inp => inp.addEventListener('change', () => {
     const v = parseFloat(inp.value); if (!Number.isFinite(v)) return;
-    const k = inp.dataset.line; S.lines[k] = v;
+    const k = inp.dataset.line; S.lines[k] = v; S.mine.lines[k] = v;
     // Prices for the old line no longer apply.
-    if (inp.dataset.group) document.querySelectorAll(`#out tr[data-key]`).forEach(tr => { if (tr.dataset.group === inp.dataset.group) delete S.odds[tr.dataset.key]; });
-    else { delete S.odds[k + '_o']; delete S.odds[k + '_u']; }
+    const drop = x => { delete S.odds[x]; S.mine.odds[x] = null; };
+    if (inp.dataset.group) document.querySelectorAll(`#out tr[data-key]`).forEach(tr => { if (tr.dataset.group === inp.dataset.group) drop(tr.dataset.key); });
+    else { drop(k + '_o'); drop(k + '_u'); }
     compute();
   }));
   document.querySelectorAll('#out .seg button').forEach(b => b.addEventListener('click', () => {
-    S.avail[b.dataset.team][b.dataset.pid] = +b.dataset.v; S.note[b.dataset.team][b.dataset.pid] = 'Set by you'; compute();
+    S.avail[b.dataset.team][b.dataset.pid] = +b.dataset.v; S.note[b.dataset.team][b.dataset.pid] = 'Set by you';
+    (S.mine.avail[b.dataset.team] ||= {})[b.dataset.pid] = +b.dataset.v; compute();
   }));
-  document.querySelectorAll('#out select[data-bo]').forEach(s => s.addEventListener('change', () => { S.bestOf = +s.value; S.lines = {}; S.odds = Object.fromEntries(Object.entries(S.odds).filter(([k]) => k === 'h' || k === 'a')); compute(); }));
-  document.querySelectorAll('#out select[data-goalie]').forEach(s => s.addEventListener('change', () => { S.goalie[s.dataset.goalie] = s.value; compute(); }));
+  const ha = o => Object.fromEntries(Object.entries(o).filter(([k]) => k === 'h' || k === 'a'));
+  document.querySelectorAll('#out select[data-bo]').forEach(s => s.addEventListener('change', () => { S.bestOf = S.mine.bestOf = +s.value; S.lines = {}; S.mine.lines = {}; S.odds = ha(S.odds); S.mine.odds = ha(S.mine.odds); compute(); }));
+  document.querySelectorAll('#out select[data-goalie]').forEach(s => s.addEventListener('change', () => { S.goalie[s.dataset.goalie] = S.mine.goalie[s.dataset.goalie] = s.value; compute(); }));
+  const again = () => { $('#home').value = S.homeId; $('#away').value = S.awayId; };
+  $('#out [data-refresh]')?.addEventListener('click', () => { again(); startMatch(true); });
+  $('#out [data-reset]')?.addEventListener('click', () => { S.mine = newMine(); saveMatch(); again(); startMatch(); });
 }
 
 // The bookmaker's chance for every priced outcome. When every outcome of a market has a price,

@@ -14,7 +14,7 @@ any edge the site shows.
 Live site: https://sammy1x0.github.io/match-analyzer/
 
 **What updates by itself.** Fixtures, results, league tables, form, player stats and tennis
-prices refresh about every 30 minutes, started by a free Cloudflare timer (set-up below). The
+prices refresh about every 15 minutes, started by a free Cloudflare timer (set-up below). The
 line "Team data updated ..." under the site's title says when. If it turns amber and says
 "may be out of date", the timer has stopped: update by hand, then check the timer.
 
@@ -25,7 +25,7 @@ then reload the site. (If a phone browser doesn't show the button, ask it for th
 ### The Cloudflare timer
 
 GitHub's own timer skips most of its runs, so a free Cloudflare Worker (`cloudflare-timer.js`)
-asks GitHub to run the update every 30 minutes. It needs a GitHub token that can do one thing:
+asks GitHub to run the update every 15 minutes. It needs a GitHub token that can do one thing:
 start updates in this repository.
 
 **Step 1, the GitHub token** (on github.com):
@@ -50,12 +50,13 @@ and then, so the names may differ slightly:
 3. Back on the Worker: Settings, then Variables and Secrets, then Add. Type: Secret.
    Name: `GITHUB_TOKEN`. Value: the token from step 1. Deploy.
 4. Settings, then Triggers, then Cron Triggers, then add one with the cron expression
-   `*/30 * * * *` (every 30 minutes). Save. It can take up to 15 minutes to start.
+   `*/15 * * * *` (or choose every 15 minutes). Save. It can take up to 15 minutes to start.
+   Don't go much below 15 minutes: each update makes many requests to ESPN's unofficial feed.
 
 **Check it.** Open the Worker's address (shown on its page, like
 `https://match-analyzer-timer.<your-name>.workers.dev`). "Token works" means the token is fine;
 the list under it shows the latest updates, and new ones marked "timer or started by hand"
-should appear every 30 minutes. Cloudflare's own record of the timer: the Worker's Settings,
+should appear every 15 minutes. Cloudflare's own record of the timer: the Worker's Settings,
 Trigger Events, View events (new Workers can take 30 minutes to show any).
 
 **Token expiry.** When the token expires, the timer stops and the amber line appears. To fix:
@@ -66,6 +67,11 @@ exposed.
 
 ### Other things to know
 
+- **Saved matches.** Every match you open is saved on the device you opened it on (the browser's
+  own storage, nothing is sent anywhere). Opening it again brings it straight back, with your own
+  odds and changes; the odds, injuries and line-ups are checked again once they are more than an
+  hour old (15 minutes on match day), or when you press "Check again". Clearing the browser's site
+  data deletes them.
 - **Tennis prices** come from Prop-Line with the key in the repository secret
   `PROPLINE_API_KEY` (Settings, then Secrets and variables, then Actions). To replace the key,
   edit that secret. The free plan allows 1,000 requests a day; each update uses one. If tennis
@@ -95,7 +101,8 @@ exposed.
 - `strength.js` - league strengths for cup ties between clubs of different leagues.
 - `build-data.js` - builds `public/data/*.json`. The GitHub Action `.github/workflows/pages.yml` runs it
   and publishes `public/` to GitHub Pages; `cloudflare-timer.js` and `backup-timer.yml` start it (see above).
-- `public/` - the site. It makes one live request per match for odds, injuries and line-ups.
+- `public/` - the site. It makes one live request per match for odds, injuries and line-ups, and saves
+  each opened match on the device.
 - `tune.js`, `tune-extras.js` - fit the model's settings on last season's games.
 - `backtest.js` - replays this season and scores the model against what happened.
 - `blend.js` - tests whether mixing the model with bookmaker prices beats either alone (so far it does

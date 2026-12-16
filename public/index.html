@@ -40,6 +40,9 @@
   .days { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; -webkit-overflow-scrolling: touch; }
   .days button { flex: 0 0 auto; background: var(--card2); border: 1px solid var(--line); color: var(--dim); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
   .days button.on { background: var(--home); border-color: var(--home); color: #06101f; font-weight: 600; }
+  .days.saved { margin-bottom: 8px; } .days.saved button { color: var(--text); border-radius: 10px; }
+  .lnk { background: none; border: 0; padding: 0; color: var(--home); font: inherit; text-decoration: underline; cursor: pointer; }
+  .saved-note { margin: 8px 0 0; }
   .fxc { color: var(--dim); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin: 14px 0 6px; }
   .fxr { display: flex; width: 100%; gap: 10px; align-items: center; text-align: left; background: var(--card2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; cursor: pointer; font: inherit; font-size: 14px; }
   .fxr:hover, .fxr.on { border-color: var(--away); }
@@ -134,6 +137,7 @@
 
   <div class="card">
     <div class="fxhead"><h2>Fixtures</h2><select id="fcomp" aria-label="Competition"></select></div>
+    <div id="saved"></div>
     <div class="days" id="days"></div>
     <div id="fxlist"></div>
     <details id="custom"><summary>Any two teams (hypothetical match)</summary>
