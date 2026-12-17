@@ -1,25 +1,61 @@
-// Ask: a Claude assistant inside the site. It answers from the site's own data (fixtures, the model's
+// Ask: an AI assistant inside the site. It answers from the site's own data (fixtures, the model's
 // analysis of any match with live prices, injuries and line-ups, today's team news, the pick history,
-// the backtest) through tools that run here in the browser, and can search the web for late news.
-// The keys are the user's own, typed into Settings: Claude (the brain) and optionally Google Cloud
-// (a natural voice). They are kept only in this browser (localStorage), each sent only to its own
-// service, and never in the site's files.
+// the backtest) through tools that run here in the browser. The "brain" is the user's choice: Claude
+// (Anthropic's SDK, with web search), or ChatGPT, Gemini, Grok, DeepSeek, Mistral, Groq, OpenRouter,
+// Together, Perplexity or any other service that speaks the OpenAI-style chat format. Answers can be
+// read out by the phone's own voice or by Google Cloud, OpenAI or ElevenLabs voices.
+// Every key is the user's own, added in Settings. Keys are kept only in this browser (localStorage),
+// each sent only to its own service, and never in the site's files.
 import Anthropic from 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.15.0/+esm';
 
 const App = window.App;
 const { esc } = App;
-const SETTINGS_KEY = 'match-analyzer-ai-settings-v1', CHAT_KEY = 'match-analyzer-ai-chat-v1';
+const SETTINGS_KEY = 'match-analyzer-ai-settings-v2', OLD_SETTINGS = 'match-analyzer-ai-settings-v1', CHAT_KEY = 'match-analyzer-ai-chat-v1';
 // Prices per million tokens [input, output, cache read, cache write], for the cost estimate under answers.
 const MODELS = [
   { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', note: 'Most thorough analysis', price: [4, 20, 0.2, 5], fallbacks: true },
   { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', note: 'Faster, about half the price', price: [2, 10, 0.1, 2.5], fallbacks: true },
   { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Cheapest, shorter answers', price: [0.1, 0.5, 0.01, 0.125], fallbacks: false },
 ];
-const DEFAULTS = { key: '', model: 'claude-opus-5-5', effort: 'medium', web: true, speak: false, voice: 'phone', gkey: '', gvoice: '', glang: '' };
+// The brains that can be added. claude runs through Anthropic's SDK; all the others share the
+// OpenAI-style chat format (base address + /chat/completions, with function tools).
+const BRAINS = {
+  claude: { label: 'Claude (Anthropic)', short: 'Claude', keys: 'platform.claude.com', note: 'Add credits under Billing first.' },
+  openai: { label: 'ChatGPT (OpenAI)', short: 'ChatGPT', base: 'https://api.openai.com/v1', keys: 'platform.openai.com', note: 'API keys are separate from a ChatGPT subscription and need credits.' },
+  gemini: { label: 'Gemini (Google)', short: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', keys: 'aistudio.google.com', note: 'Has a free tier.' },
+  openrouter: { label: 'OpenRouter (hundreds of models, one key)', short: 'OpenRouter', base: 'https://openrouter.ai/api/v1', keys: 'openrouter.ai' },
+  xai: { label: 'Grok (xAI)', short: 'Grok', base: 'https://api.x.ai/v1', keys: 'console.x.ai' },
+  deepseek: { label: 'DeepSeek', short: 'DeepSeek', base: 'https://api.deepseek.com', keys: 'platform.deepseek.com' },
+  mistral: { label: 'Mistral', short: 'Mistral', base: 'https://api.mistral.ai/v1', keys: 'console.mistral.ai' },
+  groq: { label: 'Groq (very fast open models)', short: 'Groq', base: 'https://api.groq.com/openai/v1', keys: 'console.groq.com' },
+  together: { label: 'Together AI', short: 'Together', base: 'https://api.together.xyz/v1', keys: 'together.ai' },
+  perplexity: { label: 'Perplexity (searches the web itself)', short: 'Perplexity', base: 'https://api.perplexity.ai', keys: 'perplexity.ai', noTools: true },
+  other: { label: 'Other (any OpenAI-compatible service)', short: 'Custom', keys: '', note: 'Type the service\'s address, your key and a model name.' },
+};
+const VOICES = {
+  google: { label: 'Google Cloud voices', short: 'Google', keys: 'console.cloud.google.com', note: 'Turn on the Cloud Text-to-Speech API (it needs billing set up), then APIs & Services, Credentials, Create API key.' },
+  openai: { label: 'OpenAI voices', short: 'OpenAI', keys: 'platform.openai.com', note: 'The same key as ChatGPT in the API works.' },
+  elevenlabs: { label: 'ElevenLabs voices (very natural)', short: 'ElevenLabs', keys: 'elevenlabs.io', note: 'Profile, API keys. Has a free tier.' },
+};
 const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const writeJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
-let conf = { ...DEFAULTS, ...(readJSON(SETTINGS_KEY) || {}) };
-// history: the conversation exactly as sent to the API (never edited, only appended to).
+const uid = () => Math.random().toString(36).slice(2, 10);
+// Settings: the brains and voices added, which one is in use, and whether answers are read out.
+// Settings saved by the earlier version (one Claude key, one Google voice) are carried over.
+function loadConf() {
+  const c = readJSON(SETTINGS_KEY);
+  if (c && Array.isArray(c.brains) && Array.isArray(c.voices)) return c;
+  const old = readJSON(OLD_SETTINGS) || {}, out = { brains: [], brain: null, voices: [], voice: 'phone', speak: !!old.speak };
+  if (old.key) { const b = { id: uid(), provider: 'claude', key: old.key, model: old.model || 'claude-opus-5-5', effort: old.effort || 'medium', web: old.web !== false }; out.brains.push(b); out.brain = b.id; }
+  if (old.gkey && old.gvoice) { const v = { id: uid(), provider: 'google', key: old.gkey, voice: old.gvoice, lang: old.glang, label: old.gvoice }; out.voices.push(v); if (old.voice === 'google') out.voice = v.id; }
+  return out;
+}
+let conf = loadConf();
+const saveConf = () => { writeJSON(SETTINGS_KEY, conf); try { localStorage.removeItem(OLD_SETTINGS); } catch { /* blocked storage */ } };
+if (!readJSON(SETTINGS_KEY) && readJSON(OLD_SETTINGS)) saveConf(); // keep the carried-over settings
+const activeBrain = () => conf.brains.find(b => b.id === conf.brain) || null;
+const activeVoice = () => conf.voices.find(v => v.id === conf.voice) || null;
+// history: the conversation exactly as sent to the brain in use (brainId), only ever appended to.
 // shown: what the chat displays. Both are kept on this device until "New chat".
 let chat = readJSON(CHAT_KEY) || { history: [], shown: [] };
 let busy = null; // AbortController of the answer being written
@@ -210,41 +246,54 @@ Being straight with the user:
 - Never suggest stake sizes or chasing losses. If asked about staking, suggest only small fixed amounts the user can afford to lose.
 - If a tool fails or something is missing, say so plainly instead of guessing.`;
 
+// ---------- Brains ----------
+class NeedKey extends Error {}
+// An error from one of the other services (not Claude), with its HTTP status and the service's name.
+class ServiceError extends Error { constructor(status, message, who) { super(message); this.status = status; this.who = who; } }
+// The readable part of a service's error reply.
+const errBody = async r => {
+  const t = await r.text().catch(() => '');
+  try {
+    const j = JSON.parse(t), e = Array.isArray(j) ? j[0]?.error : j.error;
+    return (typeof e === 'string' ? e : e?.message) || (typeof j.detail === 'string' ? j.detail : j.detail?.message) || j.message || t.slice(0, 200);
+  } catch { return t.slice(0, 200) || r.statusText; }
+};
+const shortName = b => (b.provider === 'other' && b.name) || BRAINS[b.provider]?.short || 'AI';
+const modelLabel = b => (b.provider === 'claude' ? (MODELS.find(m => m.id === b.model)?.name || b.model).replace('Claude ', '') : b.model || '');
+const brainLabel = b => `${shortName(b)}${modelLabel(b) ? ' · ' + modelLabel(b) : ''}`;
+
+// Claude: Anthropic's SDK, with the site's tools, web search and the refusal fallback.
 let client = null;
-const getClient = () => {
-  if (!conf.key) throw new NeedKey();
-  if (!client || client._key !== conf.key) { client = new Anthropic({ apiKey: conf.key, dangerouslyAllowBrowser: true }); client._key = conf.key; }
+const claudeClient = b => {
+  if (!client || client._key !== b.key) { client = new Anthropic({ apiKey: b.key, dangerouslyAllowBrowser: true }); client._key = b.key; }
   return client;
 };
-class NeedKey extends Error {}
-
-function request() {
-  const model = MODELS.find(x => x.id === conf.model) || MODELS[0];
+function claudeRequest(b) {
+  const model = MODELS.find(x => x.id === b.model) || MODELS[0];
   const p = {
     model: model.id, max_tokens: 32000, system: SYSTEM, messages: chat.history,
-    tools: conf.web ? [...TOOLS, WEB_SEARCH] : TOOLS, output_config: { effort: conf.effort },
+    tools: b.web !== false ? [...TOOLS, WEB_SEARCH] : TOOLS, output_config: { effort: b.effort || 'medium' },
     cache_control: { type: 'ephemeral' }, // caches the conversation so far for the next step of the answer
   };
   // If Claude declines on its safety rules, the API retries the same request on a suitable fallback model.
   if (model.fallbacks) { p.betas = ['server-side-fallback-2026-07-01']; p.fallbacks = 'default'; }
   return p;
 }
-
-// One answer: stream Claude's reply, run the tools it asks for, and repeat until it is done.
-async function answer(ui, signal) {
-  const usage = { cost: 0, searches: 0 }, price = (MODELS.find(x => x.id === conf.model) || MODELS[0]).price;
+// One answer from Claude: stream the reply, run the tools it asks for, and repeat until it is done.
+async function answerClaude(ui, signal, b) {
+  const usage = { cost: 0, searches: 0 }, price = (MODELS.find(x => x.id === b.model) || MODELS[0]).price;
   let retries = 0;
   for (let step = 0; step < 14; step++) {
     ui.newSegment();
-    const stream = getClient().beta.messages.stream(request(), { signal });
+    const stream = claudeClient(b).beta.messages.stream(claudeRequest(b), { signal });
     let msg;
     try {
       for await (const ev of stream) {
         if (ev.type === 'content_block_start') {
-          const b = ev.content_block;
-          if (b.type === 'tool_use' || b.type === 'server_tool_use') ui.status(STATUS[b.name] || 'Working');
-          else if (b.type === 'thinking') ui.status('Thinking');
-          else if (b.type === 'text') ui.status(null);
+          const c = ev.content_block;
+          if (c.type === 'tool_use' || c.type === 'server_tool_use') ui.status(STATUS[c.name] || 'Working');
+          else if (c.type === 'thinking') ui.status('Thinking');
+          else if (c.type === 'text') ui.status(null);
         } else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') ui.text(ev.delta.text);
       }
       msg = await stream.finalMessage();
@@ -257,7 +306,7 @@ async function answer(ui, signal) {
     const u = msg.usage || {};
     usage.cost += ((u.input_tokens || 0) * price[0] + (u.output_tokens || 0) * price[1] + (u.cache_read_input_tokens || 0) * price[2] + (u.cache_creation_input_tokens || 0) * price[3]) / 1e6;
     usage.searches += u.server_tool_use?.web_search_requests || 0;
-    const calls = msg.content.filter(b => b.type === 'tool_use');
+    const calls = msg.content.filter(c => c.type === 'tool_use');
     if (msg.stop_reason === 'max_tokens' && calls.length) { ui.note('The answer was cut off. Ask again, or ask for a shorter answer.'); break; }
     chat.history.push({ role: 'assistant', content: msg.content });
     if (msg.stop_reason === 'refusal') { ui.note('Claude declined to answer this.'); break; }
@@ -272,6 +321,70 @@ async function answer(ui, signal) {
     chat.history.push({ role: 'user', content: results });
   }
   return usage;
+}
+
+// Every other brain: the OpenAI-style chat format (chat/completions with function tools), which
+// ChatGPT, Gemini, Grok, DeepSeek, Mistral, Groq, OpenRouter, Together and many more accept.
+const baseOf = b => (b.base || BRAINS[b.provider]?.base || '').trim().replace(/\/+$/, '');
+const plainSchema = s => JSON.parse(JSON.stringify(s, (k, v) => (k === 'additionalProperties' ? undefined : v))); // some services reject this key
+const OTOOLS = TOOLS.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: plainSchema(t.input_schema) } }));
+async function compatFetch(b, path, body, signal) {
+  const r = await fetch(baseOf(b) + path, {
+    method: body ? 'POST' : 'GET', signal,
+    headers: { Authorization: 'Bearer ' + String(b.key).trim(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) throw new ServiceError(r.status, await errBody(r), shortName(b));
+  return r;
+}
+// For a brain that cannot use tools: the site's data as of now, added to its instructions.
+async function snapshot() {
+  const parts = [`Team news and leans for the next 24 hours: ${JSON.stringify(teamNews({}))}`, `Upcoming fixtures: ${JSON.stringify(listFixtures({}).fixtures)}`];
+  try { parts.push(`Pick history: ${JSON.stringify(await pickHistory({ limit: 10 }))}`); } catch { /* no history file yet */ }
+  return `You cannot call tools with this service, so here is the site's data as of now (the tools above are not available):\n${parts.join('\n\n')}`;
+}
+async function answerCompat(ui, signal, b) {
+  const useTools = b.tools !== false && !BRAINS[b.provider]?.noTools;
+  const system = SYSTEM + (useTools ? '' : '\n\n' + await snapshot());
+  for (let step = 0; step < 14; step++) {
+    ui.newSegment(); ui.status('Thinking');
+    const body = { model: b.model, stream: true, messages: [{ role: 'system', content: system }, ...chat.history] };
+    if (useTools) body.tools = OTOOLS;
+    const r = await compatFetch(b, '/chat/completions', body, signal);
+    let text = '', finish = null; const calls = [];
+    const take = j => {
+      if (j.error) throw new ServiceError(0, j.error.message || JSON.stringify(j.error), shortName(b));
+      const ch = j.choices?.[0]; if (!ch) return;
+      const d = ch.delta || ch.message || {};
+      if (typeof d.content === 'string' && d.content) { if (!text) ui.status(null); text += d.content; ui.text(d.content); }
+      for (const tc of d.tool_calls || []) {
+        const k = tc.index ?? calls.length, c = (calls[k] ||= { id: '', name: '', args: '' });
+        if (tc.id) c.id = tc.id;
+        if (tc.function?.name && !c.name) { c.name = tc.function.name; ui.status(STATUS[c.name] || 'Working'); }
+        if (tc.function?.arguments) c.args += typeof tc.function.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function.arguments);
+      }
+      if (ch.finish_reason) finish = ch.finish_reason;
+    };
+    if (/json/.test(r.headers.get('content-type') || '')) take(await r.json()); // a service that ignored stream: true
+    else {
+      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      const line = l => { l = l.trim(); if (!l.startsWith('data:')) return; const d = l.slice(5).trim(); if (!d || d === '[DONE]') return; let j; try { j = JSON.parse(d); } catch { return; } take(j); };
+      for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } }
+      line(buf);
+    }
+    const list = calls.filter(c => c && c.name).map((c, n) => ({ id: c.id || `call${step}x${n}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' } }));
+    chat.history.push(list.length ? { role: 'assistant', content: text, tool_calls: list } : { role: 'assistant', content: text });
+    if (!list.length) { if (finish === 'length') ui.note('The answer was cut off. Ask for a shorter answer.'); break; }
+    for (const c of list) {
+      let input = null, content;
+      try { input = JSON.parse(c.function.arguments); } catch { /* reported below */ }
+      const bad = input === null ? 'the tool input was not valid JSON' : checkInput(c.function.name, input);
+      if (bad || !RUN[c.function.name]) content = 'Error: ' + (bad || 'unknown tool');
+      else { try { content = JSON.stringify(await RUN[c.function.name](input)); } catch (e) { content = 'Error: ' + (e.message || e); } }
+      chat.history.push({ role: 'tool', tool_call_id: c.id, content });
+    }
+  }
+  return { cost: null, searches: 0 };
 }
 
 // ---------- Chat view ----------
@@ -305,21 +418,23 @@ function save() {
   }
 }
 
-// The assistant's face: an animated orb, its name, what it can do, and whether a key is set.
+// The assistant's face: an animated orb, its name, what it can do, and which brain is connected.
 const ORB = (cls = '') => `<span class="orb ${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></span>`;
-const modelName = () => (MODELS.find(x => x.id === conf.model) || MODELS[0]).name.replace('Claude ', '');
+const searchesWeb = b => (b?.provider === 'claude' && b.web !== false) || b?.provider === 'perplexity';
 function welcome() {
+  const b = activeBrain();
   return `<div class="card ai-hero">${ORB()}<div class="ai-name">Analyzer AI</div>
     <div class="ai-tag">Your match analyst. Ask in plain words${App.SpeechRec ? ', or tap the mic and talk' : ''}.</div>
-    <div class="caps"><span>Model and odds</span><span>Injuries and line-ups</span><span>Form and rest</span>${conf.web ? '<span>Late news from the web</span>' : ''}<span>Pick history</span><span>Reads answers aloud</span></div>
-    ${conf.key ? '' : '<div class="connect"><b>Not connected yet.</b> Add your Claude API key and it can answer. Until then you can look around and try the buttons below.<br><button class="go" data-settings style="margin-top:10px">Add key in Settings</button></div>'}</div>`;
+    <div class="caps"><span>Model and odds</span><span>Injuries and line-ups</span><span>Form and rest</span>${searchesWeb(b) ? '<span>Late news from the web</span>' : ''}<span>Pick history</span><span>Reads answers aloud</span></div>
+    ${b ? `<p class="note" style="margin:14px 0 0">Brain: <b style="color:var(--text)">${esc(brainLabel(b))}</b>. Change it in Settings.</p>` : '<div class="connect"><b>Not connected yet.</b> Add a brain (Claude, ChatGPT, Gemini or another) with your own key and it can answer. Until then you can look around and try the buttons below.<br><button class="go" data-settings style="margin-top:10px">Add a brain in Settings</button></div>'}</div>`;
 }
 function renderStatus() {
   const s = $('#aistat'); if (!s) return;
-  s.className = 'aistat ' + (conf.key ? 'on' : 'off');
-  s.innerHTML = conf.key ? `Connected<span class="hide-xs"> · ${esc(modelName())}</span>` : 'Not connected';
+  const b = activeBrain();
+  s.className = 'aistat ' + (b ? 'on' : 'off');
+  s.innerHTML = b ? `${esc(shortName(b))}<span class="hide-xs"> · connected</span>` : 'Not connected';
 }
-// Shown when something is sent before a key is set: kept on screen only, never sent anywhere.
+// Shown when something is sent before a brain is added: kept on screen only, never sent anywhere.
 let local = [];
 
 function renderChat() {
@@ -327,34 +442,39 @@ function renderChat() {
   renderStatus();
   const all = [...chat.shown, ...local];
   box.innerHTML = all.length ? all.map(bubble).join('') : welcome();
-  if (!conf.key && all.length) box.insertAdjacentHTML('afterbegin', '<div class="connect" style="margin:0 0 12px"><b>Not connected yet.</b> <button class="lnk" data-settings>Add your key in Settings</button> to get answers.</div>');
-  box.querySelectorAll('[data-settings]').forEach(b => b.addEventListener('click', openSettings));
+  if (!activeBrain() && all.length) box.insertAdjacentHTML('afterbegin', '<div class="connect" style="margin:0 0 12px"><b>Not connected yet.</b> <button class="lnk" data-settings>Add a brain in Settings</button> to get answers.</div>');
+  box.querySelectorAll('[data-settings]').forEach(el => el.addEventListener('click', openSettings));
   if (chat.trimmed) box.insertAdjacentHTML('afterbegin', '<p class="note">Older messages were too big to keep on this device, so the assistant starts this chat fresh.</p>');
   $('#sugs').innerHTML = all.length ? '' : SUGGESTIONS.map(s => `<button>${esc(s)}</button>`).join('');
-  $('#sugs').querySelectorAll('button').forEach(b => b.addEventListener('click', () => send(b.textContent)));
-  box.querySelectorAll('[data-say]').forEach(b => b.addEventListener('click', () => { unlockAudio(); say(chat.shown[+b.dataset.say]?.text || ''); }));
+  $('#sugs').querySelectorAll('button').forEach(el => el.addEventListener('click', () => send(el.textContent)));
+  box.querySelectorAll('[data-say]').forEach(el => el.addEventListener('click', () => { unlockAudio(); say(chat.shown[+el.dataset.say]?.text || ''); }));
 }
 const bubble = (m, i) => m.role === 'user' ? `<div class="msg me">${esc(m.text)}</div>`
-  : `<div class="msg ai"><div class="who">${ORB('sm')}Analyzer AI</div>${md(m.text || '')}${m.note ? `<p class="note">${esc(m.note)}</p>` : ''}<div class="mfoot">${m.cost != null ? `<span>About $${m.cost < 0.01 ? m.cost.toFixed(3) : m.cost.toFixed(2)}${m.searches ? ` · ${m.searches} web search${m.searches > 1 ? 'es' : ''}` : ''}</span>` : ''}${canSpeak() && m.text && !m.local ? `<button class="lnk" data-say="${i}">Read aloud</button>` : ''}</div></div>`;
+  : `<div class="msg ai"><div class="who">${ORB('sm')}Analyzer AI${m.by ? `<span class="by">${esc(m.by)}</span>` : ''}</div>${md(m.text || '')}${m.note ? `<p class="note">${esc(m.note)}</p>` : ''}<div class="mfoot"><span>${m.cost != null ? `About $${m.cost < 0.01 ? m.cost.toFixed(3) : m.cost.toFixed(2)}${m.searches ? ` · ${m.searches} web search${m.searches > 1 ? 'es' : ''}` : ''}` : ''}</span>${canSpeak() && m.text && !m.local ? `<button class="lnk" data-say="${i}">Read aloud</button>` : ''}</div></div>`;
+
+// The conversation so far as plain text, for a brain that did not see it (after switching brains).
+const transcript = () => chat.shown.filter(m => !m.local && m.text).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }));
 
 async function send(text) {
   text = String(text || '').trim();
   if (!text || busy) return;
-  if (!conf.key) {
+  const b = activeBrain();
+  if (!b) {
     $('#askin').value = ''; autosize();
-    local.push({ role: 'user', text }, { role: 'assistant', local: true, text: 'I am ready, but I cannot answer yet: there is no Claude API key on this phone. Tap the gear at the top, paste your key and press Save, then ask me again.' });
+    local.push({ role: 'user', text }, { role: 'assistant', local: true, text: 'I am ready, but there is no brain on this phone yet. Tap the gear at the top, then "+ Add a brain" (Claude, ChatGPT, Gemini or another) and paste its key, then ask me again.' });
     renderChat(); stick(); return;
   }
   local = [];
   stopSpeaking(); if (conf.speak) unlockAudio(); // phones only play sound that a tap started
   const input = $('#askin'); input.value = ''; autosize();
+  if (chat.brainId !== b.id) { chat.history = transcript(); chat.brainId = b.id; } // each brain keeps the conversation in its own format
   const now = new Date();
   chat.history.push({ role: 'user', content: `[${now.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}, time zone ${tz}]\n${text}` });
   chat.shown.push({ role: 'user', text });
-  const me = { role: 'assistant', text: '' }; chat.shown.push(me);
+  const me = { role: 'assistant', text: '', by: brainLabel(b) }; chat.shown.push(me);
   renderChat(); save();
   const box = $('#chat'), el = box.lastElementChild;
-  el.innerHTML = `<div class="who">${ORB('sm live')}Analyzer AI</div><div class="typing"><i></i><i></i><i></i><span>Thinking</span></div><div class="body"></div>`;
+  el.innerHTML = `<div class="who">${ORB('sm live')}Analyzer AI<span class="by">${esc(me.by)}</span></div><div class="typing"><i></i><i></i><i></i><span>Thinking</span></div><div class="body"></div>`;
   const body = el.querySelector('.body'), st = el.querySelector('.typing span');
   let segStart = 0, timer = 0;
   const paint = () => { timer = 0; const follow = nearBottom(); body.innerHTML = md(me.text); if (follow) stick(); };
@@ -367,7 +487,7 @@ async function send(text) {
   };
   busy = new AbortController(); setBusy(true);
   try {
-    const u = await answer(ui, busy.signal);
+    const u = await (b.provider === 'claude' ? answerClaude : answerCompat)(ui, busy.signal, b);
     me.cost = u.cost; me.searches = u.searches;
   } catch (e) {
     me.note = errorText(e);
@@ -381,14 +501,22 @@ async function send(text) {
 }
 function errorText(e) {
   if (e instanceof Anthropic.APIUserAbortError || e?.name === 'AbortError') return 'Stopped.';
-  if (e instanceof NeedKey) return 'Add your Claude API key in Settings first.';
-  if (e instanceof Anthropic.AuthenticationError) return 'Your API key was not accepted. Check it in Settings.';
-  if (e instanceof Anthropic.PermissionDeniedError) return `Your key cannot use this: ${e.message}`;
-  if (e instanceof Anthropic.NotFoundError) return 'That model is not available on your account. Pick another one in Settings.';
-  if (e instanceof Anthropic.RateLimitError) return 'Too many requests for your account right now. Wait a minute and try again.';
-  if (e instanceof Anthropic.BadRequestError) return `Claude could not take this request: ${e.message}${conf.web ? ' If it mentions web search, turn web search off in Settings.' : ''}`;
+  if (e instanceof NeedKey) return 'Add a brain in Settings first.';
+  if (e instanceof ServiceError) {
+    const who = e.who || 'The service';
+    if (e.status === 401 || e.status === 403) return `${who} did not accept the key (${e.message}). Check it in Settings.`;
+    if (e.status === 404) return `${who} could not find that model or address (${e.message}). Pick another model in Settings.`;
+    if (e.status === 429) return `${who} says too many requests, or no credit left: ${e.message}`;
+    return `${who} returned an error${e.status ? ` (${e.status})` : ''}: ${e.message}`;
+  }
+  if (e instanceof Anthropic.AuthenticationError) return 'Claude did not accept the key. Check it in Settings.';
+  if (e instanceof Anthropic.PermissionDeniedError) return `The Claude key cannot use this: ${e.message}`;
+  if (e instanceof Anthropic.NotFoundError) return 'That Claude model is not available on your account. Pick another one in Settings.';
+  if (e instanceof Anthropic.RateLimitError) return 'Too many requests for your Claude account right now. Wait a minute and try again.';
+  if (e instanceof Anthropic.BadRequestError) return `Claude could not take this request: ${e.message}${activeBrain()?.web !== false ? ' If it mentions web search, turn web search off for this brain in Settings.' : ''}`;
   if (e instanceof Anthropic.APIConnectionError) return 'Could not reach Claude. Check your connection and try again.';
   if (e instanceof Anthropic.APIError) return `Claude returned an error (${e.status}): ${e.message}`;
+  if (e instanceof TypeError) return `Could not reach the service (${e.message}). Check your connection, or the address for a custom service.`;
   return `Something went wrong: ${e?.message || e}`;
 }
 const stick = () => { if (App.CUR() === 'ask') window.scrollTo(0, document.body.scrollHeight); };
@@ -396,19 +524,23 @@ const nearBottom = () => window.innerHeight + window.scrollY >= document.body.sc
 function setBusy(on) { $('#send').textContent = on ? 'Stop' : 'Send'; $('#send').classList.toggle('stop', on); }
 
 // ---------- Voice ----------
-// Two voices: this phone's own (free) or a Google Cloud voice (more natural; needs the user's Google
-// Cloud key with the Text-to-Speech API turned on). If the Google voice fails, the phone's is used.
+// This phone's own voice (free), or a voice service with the user's key: Google Cloud, OpenAI or
+// ElevenLabs. If a service's voice fails, the phone's voice reads the answer instead.
 const GTTS = 'https://texttospeech.googleapis.com/v1/';
+const OPENAI_VOICES = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'ash', 'coral', 'sage', 'ballad', 'verse'];
+const VOICE_SAMPLE = 'Hi, I am your match analyst. Ask me about any game, and I will tell you who is missing, what the numbers say, and where the value is.';
+const ACCENT = { 'en-GB': 'British', 'en-US': 'American', 'en-AU': 'Australian', 'en-IN': 'Indian', 'en-NG': 'Nigerian', 'en-ZA': 'South African', 'en-IE': 'Irish', 'en-CA': 'Canadian' };
+const rank = n => (/Chirp3|Chirp-HD/.test(n) ? 0 : /Studio/.test(n) ? 1 : /Neural2/.test(n) ? 2 : /Wavenet/.test(n) ? 3 : /News|Polyglot/.test(n) ? 4 : 5);
 const player = new Audio();
 let speakJob = 0;
-const canSpeak = () => 'speechSynthesis' in window || (conf.voice === 'google' && conf.gkey && conf.gvoice);
+const canSpeak = () => 'speechSynthesis' in window || !!activeVoice();
 // A tiny silent sound played on a tap: phones then allow the answer's audio to play later.
 const SILENT = (() => {
-  const n = 800, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  const n = 800, buf = new ArrayBuffer(44 + n), v = new DataView(buf), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
   for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
-  let s = ''; new Uint8Array(b).forEach(x => { s += String.fromCharCode(x); }); return 'data:audio/wav;base64,' + btoa(s);
+  let s = ''; new Uint8Array(buf).forEach(x => { s += String.fromCharCode(x); }); return 'data:audio/wav;base64,' + btoa(s);
 })();
 function unlockAudio() {
   if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
@@ -421,35 +553,47 @@ function plain(text) {
   d.querySelectorAll('table').forEach(t => { t.outerHTML = [...t.rows].map(r => [...r.cells].map(c => c.textContent).join(', ')).join('. ') + '. '; });
   return d.textContent.replace(/\s+/g, ' ').trim().slice(0, 6000);
 }
-// Google takes up to 5,000 bytes a request: send the answer in pieces, cut at sentence ends.
+// Voice services take a few thousand characters a request: send the answer in pieces, cut at sentence ends.
 function pieces(t, max = 1500) {
   const out = []; let cur = '';
   for (const s of t.match(/[^.!?]+[.!?]*\s*/g) || [t]) { if (cur && (cur + s).length > max) { out.push(cur); cur = ''; } cur += s.slice(0, max); }
   if (cur.trim()) out.push(cur);
   return out;
 }
-async function googleAudio(text, key, voice, lang) {
-  const r = await fetch(GTTS + 'text:synthesize', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key },
-    body: JSON.stringify({ input: { text }, voice: { languageCode: lang, name: voice }, audioConfig: { audioEncoding: 'MP3' } }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.audioContent) throw new Error(j.error?.message || `Google voice error ${r.status}`);
-  return 'data:audio/mp3;base64,' + j.audioContent;
+async function remoteAudio(v, text) {
+  if (v.provider === 'google') {
+    const r = await fetch(GTTS + 'text:synthesize', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': v.key },
+      body: JSON.stringify({ input: { text }, voice: { languageCode: v.lang || v.voice.split('-').slice(0, 2).join('-'), name: v.voice }, audioConfig: { audioEncoding: 'MP3' } }) });
+    if (!r.ok) throw new Error(await errBody(r));
+    const j = await r.json();
+    if (!j.audioContent) throw new Error('no audio came back');
+    return 'data:audio/mp3;base64,' + j.audioContent;
+  }
+  let r;
+  if (v.provider === 'openai') r = await fetch('https://api.openai.com/v1/audio/speech', { method: 'POST', headers: { Authorization: 'Bearer ' + v.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: v.model, voice: v.voice, input: text, response_format: 'mp3' }) });
+  else if (v.provider === 'elevenlabs') r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(v.voice)}?output_format=mp3_44100_128`, { method: 'POST', headers: { 'xi-api-key': v.key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' }, body: JSON.stringify({ text, model_id: v.model }) });
+  else throw new Error('unknown voice service');
+  if (!r.ok) throw new Error(await errBody(r));
+  return URL.createObjectURL(await r.blob());
 }
-async function googleSpeak(text, job, key = conf.gkey, voice = conf.gvoice, lang = conf.glang) {
+async function remoteSpeak(v, text, job) {
   for (const p of pieces(text)) {
-    const src = await googleAudio(p, key, voice, lang);
-    if (job !== speakJob) return;
+    const src = await remoteAudio(v, p);
+    const done = () => { if (src.startsWith('blob:')) URL.revokeObjectURL(src); };
+    if (job !== speakJob) { done(); return; }
     player.src = src;
     await player.play();
     await new Promise(res => { player.onended = res; player.onpause = res; });
+    done();
     if (job !== speakJob) return;
   }
 }
 async function say(text) {
   if (!text) return;
-  stopSpeaking(); const job = speakJob, t = plain(text);
-  if (conf.voice === 'google' && conf.gkey && conf.gvoice) {
-    try { await googleSpeak(t, job); return; } catch (e) { if (job !== speakJob) return; App.toast?.('Google voice did not work (' + e.message + '), so the phone voice is reading it.'); }
+  stopSpeaking(); const job = speakJob, t = plain(text), v = activeVoice();
+  if (v) {
+    try { await remoteSpeak(v, t, job); return; }
+    catch (e) { if (job !== speakJob) return; App.toast?.(`${VOICES[v.provider]?.short || 'The'} voice did not work (${e.message}), so the phone voice is reading it.`); }
   }
   if (!('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(t); u.lang = navigator.language || 'en-GB';
@@ -467,75 +611,190 @@ function listen() {
 }
 function autosize() { const t = $('#askin'); t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight) + 'px'; t.style.overflowY = t.scrollHeight > 140 ? 'auto' : 'hidden'; }
 
-// ---------- Settings ----------
-function openSettings() {
-  const d = $('#settings');
-  $('#s-key').value = conf.key; $('#s-key').type = 'password';
-  $('#s-model').innerHTML = MODELS.map(m => `<option value="${m.id}" ${m.id === conf.model ? 'selected' : ''}>${m.name} · ${m.note}</option>`).join('');
-  $('#s-effort').value = conf.effort; $('#s-web').checked = conf.web; $('#s-speak').checked = conf.speak;
-  $('#s-voice').value = conf.voice; $('#s-gkey').value = conf.gkey; $('#s-gkey').type = 'password';
-  fillVoices(GVOICES.length ? GVOICES : conf.gvoice ? [{ name: conf.gvoice, languageCodes: [conf.glang], ssmlGender: '' }] : [], conf.gvoice);
-  $('#s-test').textContent = ''; $('#s-gtest').textContent = ''; showVoiceBox(); d.showModal();
+// ---------- Settings: add, choose, change and remove brains and voices ----------
+let form = null; // the add or change form being filled in: { type: 'brain' | 'voice', ...its fields }
+const keyLink = k => (k ? `Get a key at <a href="https://${esc(k)}" target="_blank" rel="noopener">${esc(k)}</a>.` : '');
+function openSettings() { form = null; renderSettings(); if (!$('#settings').open) $('#settings').showModal(); }
+const brainRow = b => `<div class="sitem ${b.id === conf.brain ? 'on' : ''}"><label><input type="radio" name="brain" value="${esc(b.id)}" ${b.id === conf.brain ? 'checked' : ''}><span><b>${esc(shortName(b))}</b><small>${esc(modelLabel(b) || 'no model')}</small></span></label><button class="lnk" data-edit="${esc(b.id)}">Change</button><button class="lnk bad" data-del="${esc(b.id)}">Remove</button></div>`;
+const voiceRow = v => `<div class="sitem ${v.id === conf.voice ? 'on' : ''}"><label><input type="radio" name="voice" value="${esc(v.id)}" ${v.id === conf.voice ? 'checked' : ''}><span><b>${esc(VOICES[v.provider]?.short || 'Voice')}</b><small>${esc(v.label || v.voice)}</small></span></label><button class="lnk bad" data-delv="${esc(v.id)}">Remove</button></div>`;
+function renderSettings() {
+  $('#sbody').innerHTML = `
+    <div class="shead"><b>Settings</b><button class="ib" data-close aria-label="Close">✕</button></div>
+    <p class="note" style="margin-top:-4px">Your keys are kept only on this phone, in this browser, and each one is sent only to its own service. Anyone using this browser can use them, so set a spend limit with each service.</p>
+    <h2>Brain (the AI that answers)</h2>
+    <div class="slist">${conf.brains.length ? conf.brains.map(brainRow).join('') : '<p class="note" style="margin:0">No brain yet. Add Claude, ChatGPT, Gemini or any other, with your own key.</p>'}</div>
+    ${form?.type === 'brain' ? brainForm() : '<button class="addbtn" data-add="brain">+ Add a brain</button>'}
+    <h2 style="margin-top:22px">Voice (reads answers out loud)</h2>
+    <div class="slist"><div class="sitem ${conf.voice === 'phone' ? 'on' : ''}"><label><input type="radio" name="voice" value="phone" ${conf.voice === 'phone' ? 'checked' : ''}><span><b>This phone's own voice</b><small>Free</small></span></label></div>${conf.voices.map(voiceRow).join('')}</div>
+    ${form?.type === 'voice' ? voiceForm() : '<button class="addbtn" data-add="voice">+ Add a voice</button>'}
+    <label class="check"><input type="checkbox" data-speak ${conf.speak ? 'checked' : ''}> Read every answer out loud</label>
+    <p class="note">To talk to it, use the mic button in Ask (or your keyboard's mic).</p>
+    <button class="go" data-close style="width:100%;margin-top:6px">Done</button>`;
+  bindSettings();
 }
-function saveSettings() {
-  const gv = $('#s-gvoice').value, opt = $('#s-gvoice').selectedOptions[0];
-  conf = { key: $('#s-key').value.trim(), model: $('#s-model').value, effort: $('#s-effort').value, web: $('#s-web').checked, speak: $('#s-speak').checked,
-    voice: $('#s-voice').value, gkey: $('#s-gkey').value.trim(), gvoice: gv, glang: gv ? opt?.dataset.lang || gv.split('-').slice(0, 2).join('-') : '' };
-  writeJSON(SETTINGS_KEY, conf); client = null; renderChat();
+const opt = (v, label, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label)}</option>`;
+const keyInput = f => `<label>API key</label><div class="krow"><input type="password" data-f="key" value="${esc(f.key || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key"><button class="ib" data-showkey aria-label="Show or hide the key">👁</button></div>`;
+function brainForm() {
+  const f = form, P = BRAINS[f.provider], claude = f.provider === 'claude';
+  return `<div class="sbox"><b>${f.editing ? 'Change this brain' : 'Add a brain'}</b>
+    <label>Service</label><select data-f="provider">${Object.entries(BRAINS).map(([k, p]) => opt(k, p.label, f.provider)).join('')}</select>
+    <p class="note">${keyLink(P.keys)}${P.note ? ' ' + esc(P.note) : ''}</p>
+    ${f.provider === 'other' ? `<label>Name (for you)</label><input type="text" data-f="name" value="${esc(f.name || '')}" placeholder="For example: My AI">
+      <label>Address (the part before /chat/completions)</label><input type="text" data-f="base" value="${esc(f.base || '')}" placeholder="https://example.com/v1" autocapitalize="off" spellcheck="false">` : ''}
+    ${keyInput(f)}
+    <label>Model</label>
+    ${claude ? `<select data-f="model">${MODELS.map(m => opt(m.id, `${m.name} · ${m.note}`, f.model)).join('')}</select>
+      <label>How hard it thinks</label><select data-f="effort">${[['low', 'Quick'], ['medium', 'Balanced'], ['high', 'Deep (slower, costs more)']].map(([v, n]) => opt(v, n, f.effort || 'medium')).join('')}</select>
+      <label class="check"><input type="checkbox" data-f="web" ${f.web !== false ? 'checked' : ''}> Search the web for late team news</label>`
+    : `${f.models?.length ? `<select data-pick><option value="">Pick from the list (${f.models.length})…</option>${f.models.map(m => opt(m, m, f.model)).join('')}</select>` : ''}
+      <div class="krow"><input type="text" data-f="model" value="${esc(f.model || '')}" placeholder="Type a model name, or load the list" autocapitalize="off" spellcheck="false"><button class="ib" data-load aria-label="Load the list of models" title="Load the list of models">⟳</button></div>
+      ${P.noTools ? '<p class="note">This service cannot use the site\'s tools, so each question also sends it a summary of today\'s data.</p>' : `<label class="check"><input type="checkbox" data-f="tools" ${f.tools !== false ? 'checked' : ''}> Let it read the site's data (turn off only if the model says it cannot use tools)</label>`}`}
+    <p class="note" data-msg aria-live="polite">${esc(f.msg || '')}</p>
+    <div class="srow"><button class="lnk" data-test>Test</button><button class="lnk" data-cancel>Cancel</button><button class="go" data-save>${f.editing ? 'Save' : 'Add'}</button></div></div>`;
 }
-const showVoiceBox = () => { $('#s-gbox').style.display = $('#s-voice').value === 'google' ? '' : 'none'; };
-// Google's English voices, best first: the newest natural ones, then Neural2 and WaveNet, then the basic ones.
-let GVOICES = [];
-const ACCENT = { 'en-GB': 'British', 'en-US': 'American', 'en-AU': 'Australian', 'en-IN': 'Indian', 'en-NG': 'Nigerian', 'en-ZA': 'South African', 'en-IE': 'Irish', 'en-CA': 'Canadian' };
-const rank = n => (/Chirp3|Chirp-HD/.test(n) ? 0 : /Studio/.test(n) ? 1 : /Neural2/.test(n) ? 2 : /Wavenet/.test(n) ? 3 : /News|Polyglot/.test(n) ? 4 : 5);
-function fillVoices(list, pick) {
-  $('#s-gvoice').innerHTML = list.length ? list.map(v => { const lang = v.languageCodes?.[0] || ''; return `<option value="${esc(v.name)}" data-lang="${esc(lang)}" ${v.name === pick ? 'selected' : ''}>${esc(v.name)}${ACCENT[lang] ? ' · ' + ACCENT[lang] : ''}${v.ssmlGender ? ' · ' + v.ssmlGender.toLowerCase() : ''}</option>`; }).join('') : '<option value="">Paste your Google key, then Load voices</option>';
+function voiceForm() {
+  const f = form, P = VOICES[f.provider];
+  return `<div class="sbox"><b>Add a voice</b>
+    <label>Service</label><select data-f="provider">${Object.entries(VOICES).map(([k, p]) => opt(k, p.label, f.provider)).join('')}</select>
+    <p class="note">${keyLink(P.keys)}${P.note ? ' ' + esc(P.note) : ''}</p>
+    ${keyInput(f)}
+    <button class="lnk" data-loadv style="margin-top:10px">Load voices</button>
+    ${f.voices?.length ? `<label>Voice</label><select data-f="voice">${f.voices.map(v => opt(v.id, v.label, f.voice)).join('')}</select>` : ''}
+    ${f.vmodels?.length ? `<label>Voice model</label><select data-f="model">${f.vmodels.map(m => opt(m.id, m.label, f.model)).join('')}</select>` : ''}
+    <p class="note" data-msg aria-live="polite">${esc(f.msg || '')}</p>
+    <div class="srow"><button class="lnk" data-sample>Play a sample</button><button class="lnk" data-cancel>Cancel</button><button class="go" data-savev>Add</button></div></div>`;
 }
-async function loadVoices() {
-  const out = $('#s-gtest'), key = $('#s-gkey').value.trim();
-  if (!key) { out.textContent = 'Paste your Google Cloud key first.'; return; }
-  out.textContent = 'Loading voices…';
+const msg = t => { if (form) form.msg = t; const m = $('#sbody [data-msg]'); if (m) m.textContent = t; };
+function bindSettings() {
+  const box = $('#sbody'), on = (sel, ev, fn) => box.querySelectorAll(sel).forEach(el => el.addEventListener(ev, e => { if (ev === 'click') e.preventDefault(); fn(el); }));
+  const val = el => (el.type === 'checkbox' ? el.checked : el.value);
+  on('[data-close]', 'click', () => $('#settings').close());
+  on('input[name=brain]', 'change', el => { conf.brain = el.value; saveConf(); renderSettings(); renderChat(); });
+  on('input[name=voice]', 'change', el => { conf.voice = el.value; saveConf(); renderSettings(); renderChat(); });
+  on('[data-speak]', 'change', el => { conf.speak = el.checked; saveConf(); });
+  on('[data-add]', 'click', el => {
+    form = el.dataset.add === 'brain' ? { type: 'brain', provider: conf.brains.some(x => x.provider === 'claude') ? 'openai' : 'claude', model: MODELS[0].id, tools: true }
+      : { type: 'voice', provider: 'google' };
+    if (form.type === 'brain' && form.provider !== 'claude') form.model = '';
+    renderSettings(); box.querySelector('.sbox')?.scrollIntoView({ block: 'nearest' });
+  });
+  on('[data-edit]', 'click', el => { const b = conf.brains.find(x => x.id === el.dataset.edit); form = { type: 'brain', ...b, editing: b.id, id: undefined }; renderSettings(); box.querySelector('.sbox')?.scrollIntoView({ block: 'nearest' }); });
+  on('[data-del]', 'click', el => { conf.brains = conf.brains.filter(x => x.id !== el.dataset.del); if (conf.brain === el.dataset.del) conf.brain = conf.brains[0]?.id || null; saveConf(); client = null; renderSettings(); renderChat(); });
+  on('[data-delv]', 'click', el => { conf.voices = conf.voices.filter(x => x.id !== el.dataset.delv); if (conf.voice === el.dataset.delv) conf.voice = 'phone'; saveConf(); renderSettings(); renderChat(); });
+  on('[data-f]', 'input', el => { form[el.dataset.f] = val(el); });
+  on('[data-f]', 'change', el => {
+    const k = el.dataset.f; form[k] = val(el);
+    if (k === 'provider') { // a different service: start its form fresh, keeping only what was typed as the key
+      form = { type: form.type, editing: form.editing, provider: form.provider, key: form.key, tools: true, model: form.type === 'brain' && form.provider === 'claude' ? MODELS[0].id : '' };
+      renderSettings();
+    }
+  });
+  on('[data-pick]', 'change', el => { if (el.value) { form.model = el.value; box.querySelector('input[data-f=model]').value = el.value; } });
+  on('[data-showkey]', 'click', el => { const k = el.previousElementSibling; k.type = k.type === 'password' ? 'text' : 'password'; });
+  on('[data-cancel]', 'click', () => { form = null; renderSettings(); });
+  on('[data-load]', 'click', loadModels);
+  on('[data-test]', 'click', testBrain);
+  on('[data-save]', 'click', saveBrain);
+  on('[data-loadv]', 'click', loadVoiceList);
+  on('[data-sample]', 'click', sampleVoice);
+  on('[data-savev]', 'click', saveVoice);
+}
+// The service's list of models, newest first, without the ones that cannot chat.
+async function loadModels() {
+  const f = form;
+  if (!f.key) return msg('Paste the key first.');
+  if (f.provider === 'other' && !/^https:\/\//.test(f.base || '')) return msg('Type the address first (it starts with https://).');
+  msg('Loading models…');
   try {
-    const r = await fetch(GTTS + 'voices', { headers: { 'X-Goog-Api-Key': key } }), j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error?.message || `error ${r.status}`);
-    GVOICES = (j.voices || []).filter(v => v.languageCodes?.some(l => l.startsWith('en-'))).sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
-    const keep = $('#s-gvoice').value;
-    fillVoices(GVOICES, GVOICES.some(v => v.name === keep) ? keep : GVOICES[0]?.name);
-    out.textContent = GVOICES.length ? `The key works: ${GVOICES.length} English voices. Pick one and play a sample.` : 'The key works, but no English voices came back.';
-  } catch (e) { out.textContent = 'Google said: ' + e.message; }
+    const j = await (await compatFetch(f, '/models')).json();
+    const list = (j.data || j.models || []).map(m => (typeof m === 'string' ? { id: m } : { ...m, id: m.id || m.name }))
+      .filter(m => m.id && !/embed|tts|whisper|dall-e|image|audio|moderation|realtime|transcri|davinci|babbage|imagen|veo|aqa|lyria|rerank|guard|vision-preview/i.test(m.id));
+    list.sort((a, b) => (b.created || 0) - (a.created || 0) || String(a.id).localeCompare(b.id));
+    f.models = [...new Set(list.map(m => String(m.id).replace(/^models\//, '')))];
+    if (!f.model && f.models.length) f.model = f.models[0];
+    f.msg = f.models.length ? `The key works: ${f.models.length} models (newest first). Pick one, then Test.` : 'The key works, but no chat models were listed: type a model name.';
+    renderSettings();
+  } catch (e) { msg(errorText(e)); }
 }
-async function playSample() {
-  const out = $('#s-gtest'), key = $('#s-gkey').value.trim(), v = $('#s-gvoice').value, lang = $('#s-gvoice').selectedOptions[0]?.dataset.lang;
-  if (!key || !v) { out.textContent = 'Paste your Google key and load the voices first.'; return; }
+// A one-word test: proves the key, the address and the model all work.
+async function testBrain() {
+  const f = form;
+  if (!f.key) return msg('Paste the key first.');
+  msg('Checking…');
+  if (f.provider === 'claude') {
+    try {
+      const c = new Anthropic({ apiKey: f.key.trim(), dangerouslyAllowBrowser: true, maxRetries: 0 });
+      const ids = (await c.models.list({ limit: 100 })).data.map(m => m.id);
+      msg(ids.includes(f.model) ? 'The key works and can use this model.' : `The key works, but this model is not on your account. Available: ${ids.slice(0, 6).join(', ')}.`);
+    } catch (e) { msg(errorText(e)); }
+    return;
+  }
+  if (!f.model) return msg('Pick or type a model first.');
+  if (f.provider === 'other' && !/^https:\/\//.test(f.base || '')) return msg('Type the address first (it starts with https://).');
+  try {
+    const j = await (await compatFetch(f, '/chat/completions', { model: f.model.trim(), messages: [{ role: 'user', content: 'Reply with the single word OK.' }] })).json();
+    const t = j.choices?.[0]?.message?.content;
+    msg(t ? `It works. ${shortName(f)} replied: "${String(t).trim().slice(0, 40)}"` : 'It answered, but with no text. Try another model.');
+  } catch (e) { msg(errorText(e)); }
+}
+function saveBrain() {
+  const f = form;
+  if (!f.key) return msg('Paste the key first.');
+  if (f.provider === 'other' && !/^https:\/\//.test(f.base || '')) return msg('The address must start with https://');
+  if (!f.model) return msg(f.provider === 'claude' ? 'Pick a model.' : 'Pick or type a model first (tap ⟳ to load the list).');
+  const b = { id: f.editing || uid(), provider: f.provider, key: f.key.trim(), model: f.model.trim(),
+    ...(f.provider === 'claude' ? { effort: f.effort || 'medium', web: f.web !== false } : { tools: f.tools !== false }),
+    ...(f.provider === 'other' ? { base: f.base.trim(), name: (f.name || '').trim() } : {}) };
+  const i = conf.brains.findIndex(x => x.id === b.id);
+  if (i >= 0) conf.brains[i] = b; else conf.brains.push(b);
+  conf.brain = b.id; saveConf(); client = null; form = null;
+  renderSettings(); renderChat(); App.toast?.(`${shortName(b)} is now the brain`);
+}
+async function loadVoiceList() {
+  const f = form, key = String(f.key || '').trim();
+  if (!key) return msg('Paste the key first.');
+  msg('Loading voices…');
+  try {
+    const get = async (url, headers) => { const r = await fetch(url, { headers }); if (!r.ok) throw new Error(await errBody(r)); return r.json(); };
+    if (f.provider === 'google') {
+      const j = await get(GTTS + 'voices', { 'X-Goog-Api-Key': key });
+      f.voices = (j.voices || []).filter(v => v.languageCodes?.some(l => l.startsWith('en-'))).sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+        .map(v => ({ id: v.name, lang: v.languageCodes[0], label: `${v.name}${ACCENT[v.languageCodes[0]] ? ' · ' + ACCENT[v.languageCodes[0]] : ''}${v.ssmlGender ? ' · ' + v.ssmlGender.toLowerCase() : ''}` }));
+      f.vmodels = [];
+    } else if (f.provider === 'openai') {
+      const j = await get('https://api.openai.com/v1/models', { Authorization: 'Bearer ' + key });
+      const ids = (j.data || []).map(m => m.id).filter(id => /tts/i.test(id)).sort().reverse();
+      if (!ids.length) throw new Error('this key has no voice (text-to-speech) models');
+      f.vmodels = ids.map(id => ({ id, label: id }));
+      f.voices = OPENAI_VOICES.map(v => ({ id: v, label: v[0].toUpperCase() + v.slice(1) }));
+    } else {
+      const [vs, ms] = await Promise.all([get('https://api.elevenlabs.io/v1/voices', { 'xi-api-key': key }), get('https://api.elevenlabs.io/v1/models', { 'xi-api-key': key })]);
+      f.voices = (vs.voices || []).map(v => ({ id: v.voice_id, label: [v.name, v.labels?.accent, v.labels?.gender].filter(Boolean).join(' · ') }));
+      f.vmodels = (Array.isArray(ms) ? ms : ms.models || []).filter(m => m.can_do_text_to_speech !== false).map(m => ({ id: m.model_id, label: m.name || m.model_id }));
+    }
+    if (!f.voices.length) throw new Error('no voices came back');
+    f.voice = f.voices[0].id; f.model = f.vmodels[0]?.id;
+    f.msg = `The key works: ${f.voices.length} voices. Pick one and play a sample.`;
+    renderSettings();
+  } catch (e) { msg('It said: ' + e.message); }
+}
+const voiceFromForm = () => { const f = form, v = f.voices?.find(x => x.id === f.voice); return { provider: f.provider, key: String(f.key).trim(), voice: f.voice, model: f.model, lang: v?.lang, label: v?.label || f.voice }; };
+async function sampleVoice() {
+  if (!form.key || !form.voice) return msg('Load the voices and pick one first.');
   unlockAudio(); stopSpeaking(); const job = speakJob;
-  out.textContent = 'Playing…';
-  try { await googleSpeak('Hi, I am your match analyst. Ask me about any game, and I will tell you who is missing, what the numbers say, and where the value is.', job, key, v, lang || v.split('-').slice(0, 2).join('-')); out.textContent = ''; }
-  catch (e) { out.textContent = 'Google said: ' + e.message; }
+  msg('Playing…');
+  try { await remoteSpeak(voiceFromForm(), VOICE_SAMPLE, job); msg(''); } catch (e) { msg('It said: ' + e.message); }
 }
-async function testKey() {
-  const out = $('#s-test'), key = $('#s-key').value.trim();
-  if (!key) { out.textContent = 'Paste a key first.'; return; }
-  out.textContent = 'Checking…';
-  try {
-    const c = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 0 });
-    const page = await c.models.list({ limit: 100 }), ids = page.data.map(m => m.id), want = $('#s-model').value;
-    out.textContent = ids.includes(want) ? 'The key works and can use this model.' : `The key works, but this model is not on your account. Available: ${ids.slice(0, 6).join(', ')}.`;
-  } catch (e) { out.textContent = e instanceof Anthropic.AuthenticationError ? 'This key was not accepted.' : errorText(e); }
+function saveVoice() {
+  if (!form.key || !form.voice) return msg('Load the voices and pick one first.');
+  const v = { id: uid(), ...voiceFromForm() };
+  conf.voices.push(v); conf.voice = v.id; saveConf(); form = null;
+  renderSettings(); renderChat(); App.toast?.('Voice added');
 }
 
 // ---------- Wiring ----------
 function init() {
   $('#gear').addEventListener('click', openSettings);
-  $('#s-save').addEventListener('click', e => { e.preventDefault(); saveSettings(); $('#settings').close(); });
-  $('#s-close').addEventListener('click', e => { e.preventDefault(); $('#settings').close(); });
-  $('#s-test-btn').addEventListener('click', e => { e.preventDefault(); testKey(); });
-  $('#s-show').addEventListener('click', e => { e.preventDefault(); const k = $('#s-key'); k.type = k.type === 'password' ? 'text' : 'password'; });
-  $('#s-remove').addEventListener('click', e => { e.preventDefault(); $('#s-key').value = ''; saveSettings(); $('#s-test').textContent = 'Claude key removed from this device.'; });
-  $('#s-voice').addEventListener('change', showVoiceBox);
-  $('#s-gshow').addEventListener('click', e => { e.preventDefault(); const k = $('#s-gkey'); k.type = k.type === 'password' ? 'text' : 'password'; });
-  $('#s-gload').addEventListener('click', e => { e.preventDefault(); loadVoices(); });
-  $('#s-gplay').addEventListener('click', e => { e.preventDefault(); playSample(); });
-  $('#s-gremove').addEventListener('click', e => { e.preventDefault(); $('#s-gkey').value = ''; GVOICES = []; fillVoices([], ''); $('#s-voice').value = 'phone'; showVoiceBox(); saveSettings(); $('#s-test').textContent = 'Google key removed; the phone voice is used.'; });
   $('#askform').addEventListener('submit', e => { e.preventDefault(); if (busy) busy.abort(); else send($('#askin').value); });
   $('#askin').addEventListener('input', autosize);
   $('#askin').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !/Mobi|Android/i.test(navigator.userAgent)) { e.preventDefault(); $('#askform').requestSubmit(); } });

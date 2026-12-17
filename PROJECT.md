@@ -51,15 +51,16 @@ Nothing secret is written here: only the names, so you know what exists and wher
 | Prop-Line | a free account (1,000 requests a day) | Tennis match-winner prices from many bookmakers. The key arrived by email at sign-up | prop-line.com |
 | ESPN | no account | Fixtures, results, stats, injuries, line-ups and US and soccer odds. Unofficial public feeds | – |
 | GitHub branch | `pick-history` | The pick history, written by every update (one file per day in `picks/`) | github.com/Sammy1x0/match-analyzer/tree/pick-history |
-| Anthropic (Claude API) | your own account, paid per use | The AI assistant's brain. Your key is pasted into the site's Settings (Brain) on each phone; it is stored only in that phone's browser and sent only to Anthropic | platform.claude.com: API keys, billing and spend limits |
-| Google Cloud (Text-to-Speech) | optional, your own account | A natural voice for reading answers. The key goes in Settings (Voice); stored only in that phone's browser and sent only to Google | console.cloud.google.com: the Text-to-Speech API, Credentials, billing |
+| AI brains (optional, your own accounts) | Claude (Anthropic), ChatGPT (OpenAI), Gemini (Google), Grok (xAI), DeepSeek, Mistral, Groq, OpenRouter, Together, Perplexity, or any OpenAI-compatible service | The assistant's brain. Each key is added in the site's Settings (+ Add a brain) on each phone; stored only in that phone's browser and sent only to that service | Each service's own site: platform.claude.com, platform.openai.com, aistudio.google.com, console.x.ai, platform.deepseek.com, console.mistral.ai, console.groq.com, openrouter.ai, together.ai, perplexity.ai |
+| AI voices (optional, your own accounts) | Google Cloud Text-to-Speech, OpenAI voices, ElevenLabs | Natural voices for reading answers (+ Add a voice). Same storage rule as the brains | console.cloud.google.com, platform.openai.com, elevenlabs.io |
 
 Which email address each account was opened with is deliberately not written here; it's in your
 own email inbox (look for the sign-up emails from GitHub, Cloudflare and Prop-Line).
 
 Everything except the AI assistant is on free plans. There is nothing to pay and nothing to renew,
-apart from the GitHub token if you ever give it an expiry date. The assistant is billed by
-Anthropic per question (each answer shows its rough cost), so set a monthly spend limit there.
+apart from the GitHub token if you ever give it an expiry date. The assistant's brains and voices
+are billed by their own services per use (Claude answers show their rough cost; Gemini, Groq and
+ElevenLabs have free tiers), so set a spend limit with each.
 
 ## 4. What the site does
 
@@ -156,13 +157,18 @@ injury report, only line-ups about an hour before kick-off.
   pick history and the backtest. It can also search the web for late news (Settings).
 - **Talk to it:** the mic button (where the phone's browser supports it; otherwise the keyboard's
   mic). **Hear it:** "Read aloud" under each answer, or "Read every answer out loud" in Settings.
-  The voice is the phone's own (free) or, with your Google Cloud key, a natural Google voice you
-  pick from the list (Settings, Voice).
+  The voice is the phone's own (free), or one added in Settings (+ Add a voice): Google Cloud,
+  OpenAI or ElevenLabs, with Load voices and Play a sample. If an added voice fails, the phone's
+  voice reads instead.
 - Before a key is added, the Ask tab still shows the assistant's screen; anything sent gets a
   note to add the key.
-- Runs on **your own Claude API key** (Settings). The key is kept only in that phone's browser
-  and sent only to Anthropic. Model choice: Claude Opus 5.5 (default, most thorough), Sonnet 5.5
-  (faster, about half the price) or Haiku 5.5 (cheapest). Each answer shows its rough cost.
+- Runs on **a brain you add** in Settings with your own key: Claude (Opus 5.5, Sonnet 5.5 or
+  Haiku 5.5, with web search and a rough cost under each answer), ChatGPT, Gemini, Grok, DeepSeek,
+  Mistral, Groq, OpenRouter, Together, Perplexity, or any OpenAI-compatible service (its address,
+  key and model). For each: Load the list of models, Test, Add. Several can be added; the one
+  ticked answers, and each answer says which brain wrote it. Switching brains mid-chat carries
+  the conversation over as text. A brain that cannot use tools (Perplexity, or any with "read the
+  site's data" turned off) gets a summary of today's data with each question instead.
 - It is told to be straight: picks are leans, the bookmaker is usually closer, and it must not
   suggest stake sizes. The chat is kept on the phone until **New chat**.
 
@@ -470,7 +476,7 @@ differ a lot, the bookmaker is usually right.
 | `PROJECT.md` | This file |
 | `public/index.html` | The page: layout and styles |
 | `public/app.js` | Everything you see and tap: tabs, fixtures, match page and swipe, markets, odds, saved matches, team news, history, refresh |
-| `public/ai.js` | The AI assistant: chat, tools that read the site's data, voice, Settings |
+| `public/ai.js` | The AI assistant: brains (Claude through Anthropic's SDK; the others through the OpenAI-style chat format), the tools that read the site's data, voices, Settings |
 | `public/model.js` | Copy of `model.js` for the browser (made by each update) |
 | `public/manifest.json`, `public/icon-*.png` | Home-screen app name and icons |
 | `public/data/*.json` | The data the site reads: one file per competition, plus `fixtures.json` and `index.json`. Rebuilt by every update |
@@ -528,6 +534,9 @@ differ a lot, the bookmaker is usually right.
   exactly what the site showed. The confident picks now hold at most 4 player lines.
 - New design: tabs, fixture cards with badges and chances, swipe between matches, Team news page.
 - The AI assistant (Ask) with your own Claude API key, voice, Settings and a refresh button.
+- The Ask screen shows before any key is added; everything fits phones down to the narrowest.
+- More brains (ChatGPT, Gemini, Grok, DeepSeek, Mistral, Groq, OpenRouter, Together, Perplexity, or
+  any OpenAI-compatible service) and voices (Google Cloud, OpenAI, ElevenLabs), added with "+ Add".
 
 Every change, with its explanation, is in the repository's commit history (the **Commits** link
 on the repository page).

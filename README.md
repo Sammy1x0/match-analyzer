@@ -72,12 +72,13 @@ exposed.
 
 ### Other things to know
 
-- **The AI assistant (Ask tab)** needs your own Claude API key: get one at platform.claude.com
-  (API keys), then paste it in the site's Settings (gear at the top). The key stays on that
-  phone, in that browser, and is sent only to Anthropic; it is never in this repository. Each
-  answer shows its rough cost. Set a monthly spend limit on the Anthropic account. To use it on
-  another phone, paste the key there too. Remove it with Settings, then Remove. Settings also has
-  a Voice part: the phone's own voice, or a Google Cloud voice with your own Google key.
+- **The AI assistant (Ask tab)** needs a "brain" with your own key: Settings (gear at the top),
+  then "+ Add a brain". Choices: Claude, ChatGPT, Gemini, Grok, DeepSeek, Mistral, Groq, OpenRouter,
+  Together, Perplexity, or any other OpenAI-compatible service (type its address). Add several and
+  pick which one answers. "+ Add a voice" adds a Google Cloud, OpenAI or ElevenLabs voice for
+  reading answers out (the phone's own voice is free). Keys stay on that phone, in that browser,
+  and each is sent only to its own service; none is in this repository. Set a spend limit with
+  each service. On another phone, add the keys there too.
 - **Pick history** lives on the `pick-history` branch (one file per day in `picks/`). Every update
   locks the picks of matches starting in the next 24 hours and grades finished ones. Don't edit
   those files by hand. If the branch is ever deleted, the site still works, without history.
