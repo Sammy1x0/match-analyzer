@@ -207,7 +207,7 @@ function trackRecords() {
   // Stamp the scripts with a hash of their contents so phones load the new version as soon as the
   // page itself updates, instead of keeping an old cached copy for a while.
   const pub = f => path.join(__dirname, 'public', f), html = fs.readFileSync(pub('index.html'), 'utf8');
-  const stamped = html.replace(/src="(app|model)\.js(\?v=[^"]*)?"/g, (_, n) => `src="${n}.js?v=${require('crypto').createHash('sha1').update(fs.readFileSync(pub(n + '.js'))).digest('hex').slice(0, 10)}"`);
+  const stamped = html.replace(/src="(app|model|ai)\.js(\?v=[^"]*)?"/g, (_, n) => `src="${n}.js?v=${require('crypto').createHash('sha1').update(fs.readFileSync(pub(n + '.js'))).digest('hex').slice(0, 10)}"`);
   if (stamped !== html) fs.writeFileSync(pub('index.html'), stamped);
   console.log('wrote public/data and public/model.js');
 })();

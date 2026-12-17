@@ -3,7 +3,9 @@
 A website that analyzes upcoming matches in soccer (27 leagues and 8 cups), NBA, NFL, NHL,
 MLB and tennis (ATP and WTA singles): win probabilities, expected score, a model pick for
 every market, and a comparison with bookmaker odds. It adjusts for injuries, announced
-line-ups, goalies, starting pitchers, quarterbacks and rest.
+line-ups, goalies, starting pitchers, quarterbacks and rest. It also has today's team news,
+a pick history that grades every pick after the match and reviews what went wrong, and an AI
+assistant (Ask) that runs on your own Claude API key.
 
 Everything about the project in one place (features, every market, accounts, results, history):
 [PROJECT.md](PROJECT.md).
@@ -70,6 +72,14 @@ exposed.
 
 ### Other things to know
 
+- **The AI assistant (Ask tab)** needs your own Claude API key: get one at platform.claude.com
+  (API keys), then paste it in the site's Settings (gear at the top). The key stays on that
+  phone, in that browser, and is sent only to Anthropic; it is never in this repository. Each
+  answer shows its rough cost. Set a monthly spend limit on the Anthropic account. To use it on
+  another phone, paste the key there too. Remove it with Settings, then Remove key.
+- **Pick history** lives on the `pick-history` branch (one file per day in `picks/`). Every update
+  locks the picks of matches starting in the next 24 hours and grades finished ones. Don't edit
+  those files by hand. If the branch is ever deleted, the site still works, without history.
 - **Saved matches.** Every match you open is saved on the device you opened it on (the browser's
   own storage, nothing is sent anywhere). Opening it again brings it straight back, with your own
   odds and changes; the odds, injuries and line-ups are checked again once they are more than an
@@ -84,8 +94,8 @@ exposed.
   once an hour. GitHub skips many of those and switches it off after 60 days without activity in
   the repository. That is harmless: the update itself has no schedule, so it is never switched
   off. To switch the backup back on: Actions, then Backup timer, then Enable workflow.
-- **What does not update by itself:** the "picks right X% this season" track records
-  (`backtest-results.json`, `tennis-results.json`) and the model's tuned settings. They change
+- **What does not update by itself:** the backtest's "picks right X% this season" track records
+  (`backtest-results.json`, `tennis-results.json`; the live pick history does update itself) and the model's tuned settings. They change
   only when `node backtest.js`, `node tune-extras.js` or `node tennis.js` are run again on a
   computer with Node.js and the results are committed. The site works without that; those
   figures just get older. New seasons are picked up automatically.

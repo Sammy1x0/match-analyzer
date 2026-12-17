@@ -64,15 +64,51 @@ function parseOdds(s) {
   return n > 1 ? n : null;
 }
 
-async function init() {
-  index = await getJSON('data/index.json');
+// Loads the data files (bust: skip the browser's copy, for the refresh button).
+async function loadData(bust = '') {
+  index = await getJSON('data/index.json' + bust);
   Model.applyParams(index.params);
+  [FX, NEWS] = await Promise.all([getJSON('data/fixtures.json' + bust).catch(() => []), getJSON('data/news.json' + bust).catch(() => ({ matches: [] }))]);
+  FX = FX.filter(f => new Date(f.d) > Date.now() - 3 * 3600000);
+  NEWSBY = new Map(NEWS.matches.map(m => [`${m.c}:${m.id}`, m]));
+  const age = (Date.now() - new Date(index.generated)) / 3600000, upd = $('#updated');
+  upd.innerHTML = age > 3 ? `Data ${Math.round(age)} h old` : `<span class="hide-xs">Updated </span>${esc(hm(index.generated))}`;
+  upd.title = 'Team data updated ' + dayTime(index.generated) + (age > 3 ? ': may be out of date' : '');
+  upd.classList.toggle('stale', age > 3);
+}
+// One competition's data file, kept for 15 minutes on this visit.
+async function leagueData(key, bust = '') {
+  const hit = LEAGUES.get(key);
+  if (hit && !bust && Date.now() - hit.at < 900000) return hit.data;
+  const data = await getJSON(`data/${key}.json${bust}`); LEAGUES.set(key, { data, at: Date.now() }); return data;
+}
+// Refresh: newest data files, and the open match's odds, injuries and line-ups checked again.
+async function refresh() {
+  const b = $('#refresh'); if (b.classList.contains('spin')) return;
+  b.classList.add('spin');
+  try {
+    const bust = '?r=' + Date.now();
+    await loadData(bust); LEAGUES.clear(); HIST = null; renderHistory.bust = bust;
+    renderFixtures(); renderSaved();
+    if (CUR === 'match' && S && L) {
+      const k = L.key, h = S.homeId, a = S.awayId;
+      L = await leagueData(k, bust); teamMap = new Map(L.teams.map(t => [t.id, t]));
+      $('#league').value = k; $('#home').innerHTML = $('#away').innerHTML = L.teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
+      $('#home').value = h; $('#away').value = a; await startMatch(true);
+    }
+    if (CUR === 'news') renderNews();
+    if (CUR === 'history') await renderHistory();
+    toast('Up to date');
+  } catch (e) { toast('Could not refresh: ' + e.message); }
+  finally { b.classList.remove('spin'); }
+}
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2200); }
+
+async function init() {
+  await loadData();
   const grp = (label, f) => { const o = index.leagues.filter(f).map(l => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join(''); return o ? `<optgroup label="${label}">${o}</optgroup>` : ''; };
   const groups = () => grp('Soccer leagues', l => l.sport === 'soccer' && !l.cup) + grp('Soccer cups', l => l.cup) + grp('Basketball, American football, hockey, baseball, tennis', l => l.sport !== 'soccer');
   $('#league').innerHTML = groups();
-  [FX, NEWS] = await Promise.all([getJSON('data/fixtures.json').catch(() => []), getJSON('data/news.json').catch(() => ({ matches: [] }))]);
-  FX = FX.filter(f => new Date(f.d) > Date.now() - 3 * 3600000);
-  NEWSBY = new Map(NEWS.matches.map(m => [`${m.c}:${m.id}`, m]));
   const have = new Set(FX.map(f => f.c));
   const fillComps = () => { const ok = l => have.has(l.key) && (!SPORT || l.sport === SPORT); $('#fcomp').innerHTML = `<option value="">${SPORT ? 'All ' + SPORTS_UI.find(x => x[0] === SPORT)[1] + ' competitions' : 'All competitions'}</option>` + grp('Soccer leagues', l => l.sport === 'soccer' && !l.cup && ok(l)) + grp('Soccer cups', l => l.cup && ok(l)) + grp('Basketball, American football, hockey, baseball, tennis', l => l.sport !== 'soccer' && ok(l)); };
   const sports = SPORTS_UI.filter(([k]) => FX.some(f => sportOf(f.c) === k));
@@ -87,20 +123,16 @@ async function init() {
   $('#back').addEventListener('click', () => (history.state?.v === 'match' && history.length > 1 ? history.back() : showView('matches', true)));
   $('#prev').addEventListener('click', () => step(-1)); $('#next').addEventListener('click', () => step(1));
   bindSwipe();
+  $('#refresh').addEventListener('click', refresh);
   history.replaceState({ v: 'matches' }, '');
   window.addEventListener('popstate', e => showView(e.state?.v || 'matches', false));
-  const age = (Date.now() - new Date(index.generated)) / 3600000, upd = $('#updated');
-  upd.textContent = age > 3 ? `Data ${Math.round(age)} h old` : 'Updated ' + hm(index.generated);
-  upd.title = 'Team data updated ' + dayTime(index.generated) + (age > 3 ? ': may be out of date' : '');
-  upd.classList.toggle('stale', age > 3);
   await loadLeague();
 }
 
 async function loadLeague() {
   const key = $('#league').value;
   $('#out').innerHTML = '';
-  const hit = LEAGUES.get(key), data = hit && Date.now() - hit.at < 900000 ? hit.data : await getJSON(`data/${key}.json`);
-  if (!hit || hit.data !== data) LEAGUES.set(key, { data, at: Date.now() });
+  const data = await leagueData(key);
   if (key !== $('#league').value) return;
   L = data; teamMap = new Map(L.teams.map(t => [t.id, t]));
   const opts = L.teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
@@ -151,6 +183,7 @@ function showView(v, push) {
   if (v === 'matches') requestAnimationFrame(() => window.scrollTo(0, listY)); else window.scrollTo(0, 0);
   if (v === 'news') renderNews();
   if (v === 'history') renderHistory();
+  if (v === 'ask') window.Ask?.shown();
 }
 // The bar above a match: back, which match this is in its competition, previous and next.
 function navBar() {
@@ -327,7 +360,8 @@ function render() {
       ${tennis ? `<label class="ln" style="margin-left:0">Format <select data-bo><option value="3" ${S.bestOf === 3 ? 'selected' : ''}>Best of 3 sets</option><option value="5" ${S.bestOf === 5 ? 'selected' : ''}>Best of 5 sets</option></select></label>` : ''}
       ${S.fixture && S.fixture.h !== H.id && !tennis ? ` Note: the schedule lists ${esc(A.name)} as the home side.` : ''}
       ${S.liveErr ? ' Live lines and injuries could not be loaded, so none are applied.' : ''}</p>
-    ${savedNote()}</div>`;
+    ${savedNote()}
+    ${S.fixture && FX.some(x => x.c === L.key && x.id === S.fixture.id) ? `<button class="askbtn" data-askai>✦ Ask AI about this match</button>` : ''}</div>`;
 
   // Picks: the most likely outcome in every market, most confident first
   const byGroup = {};
@@ -456,6 +490,7 @@ function bind() {
   const again = () => { $('#home').value = S.homeId; $('#away').value = S.awayId; };
   $('#out [data-refresh]')?.addEventListener('click', () => { again(); startMatch(true); });
   $('#out [data-reset]')?.addEventListener('click', () => { S.mine = newMine(); saveMatch(); again(); startMatch(); });
+  $('#out [data-askai]')?.addEventListener('click', () => { const { H, A } = S.r; if (window.Ask) window.Ask.about(L.key, S.fixture.id, `${H.name} v ${A.name} (${L.name}, ${dayTime(S.fixture.d)})`); else toast('The assistant is still loading. Try again in a moment.'); });
 }
 
 // The bookmaker's chance for every priced outcome. When every outcome of a market has a price,
@@ -549,7 +584,7 @@ async function renderHistory() {
   const box = $('#hist');
   if (!HIST || Date.now() - HIST.at > 600000) {
     box.innerHTML = '<div class="card muted">Loading…</div>';
-    try { HIST = { d: await getJSON('data/history.json'), at: Date.now() }; } catch { box.innerHTML = emptyBox('No history yet', 'It starts with the next update of the site.'); return; }
+    try { HIST = { d: await getJSON('data/history.json' + (renderHistory.bust || '')), at: Date.now() }; } catch { box.innerHTML = emptyBox('No history yet', 'It starts with the next update of the site.'); return; }
   }
   const H = HIST.d, t = H.totals || {}, recent = H.recent || [];
   if (!recent.length) { box.innerHTML = emptyBox('Nothing locked yet', 'Picks are locked for every match in the 24 hours before kick-off.'); return; }
@@ -594,5 +629,14 @@ function histCard(r) {
       ${vals ? `<div class="side" style="margin-top:12px"><span>Value picks (model above the price)</span></div><ul class="plist">${vals}</ul>` : ''}
       <p class="note" style="margin:10px 0 0">Locked before kick-off: model ${esc(r.hn)} ${pct(r.p.h)}${r.p.d != null ? `, draw ${pct(r.p.d)}` : ''}, ${esc(r.an)} ${pct(r.p.a)}${r.bk ? `; bookmaker ${pct(r.bk.h)}${r.bk.d != null ? ` / ${pct(r.bk.d)}` : ''} / ${pct(r.bk.a)}` : ''}. Expected score ${r.e[0].toFixed(1)}–${r.e[1].toFixed(1)}.</p></div></details>`;
 }
+
+// For the assistant (ai.js): the data and helpers it reads through its tools.
+window.App = {
+  esc, getJSON, compName, sportOf, showView,
+  get index() { return index; }, get FX() { return FX; }, get NEWS() { return NEWS; }, get NEWSBY() { return NEWSBY; },
+  CUR: () => CUR, loadData: key => leagueData(key),
+  fetchLive: async (L, id) => Model.parseLive(await getJSON(`${FEED}${L.sport}/${L.key}/summary?event=${id}`), L),
+  SpeechRec: window.SpeechRecognition || window.webkitSpeechRecognition || null,
+};
 
 init().catch(e => { $('#out').innerHTML = `<div class="card err">${esc(e.message)}</div>`; showView('match', false); });

@@ -19,6 +19,9 @@ For day-to-day upkeep (updating by hand, replacing the token or the tennis key) 
   rest days.
 - It runs on free services and refreshes itself every 15 minutes, with nobody needing to touch
   a computer.
+- It keeps an honest **pick history**: every pick is locked before kick-off and graded after,
+  with a review of what went wrong. There is a **Team news** page, and an **AI assistant** (Ask)
+  that runs on your own Claude API key.
 - **How good it is:** tested on this season's games, the bookmaker's favourite won more often
   than the model's pick (54.8% vs 52.6% of 6,740 games). Betting every price the model liked
   lost 9.4% of the money staked. Use it as an analysis aid, not as a source of sure picks.
@@ -47,31 +50,45 @@ Nothing secret is written here: only the names, so you know what exists and wher
 | Cloudflare cron trigger | every 15 minutes (`*/15 * * * *`) | When the timer fires | Worker → Settings → Trigger Events |
 | Prop-Line | a free account (1,000 requests a day) | Tennis match-winner prices from many bookmakers. The key arrived by email at sign-up | prop-line.com |
 | ESPN | no account | Fixtures, results, stats, injuries, line-ups and US and soccer odds. Unofficial public feeds | – |
+| GitHub branch | `pick-history` | The pick history, written by every update (one file per day in `picks/`) | github.com/Sammy1x0/match-analyzer/tree/pick-history |
+| Anthropic (Claude API) | your own account, paid per use | The AI assistant. Your key is pasted into the site's Settings on each phone; it is stored only in that phone's browser and sent only to Anthropic | platform.claude.com: API keys, billing and spend limits |
 
 Which email address each account was opened with is deliberately not written here; it's in your
 own email inbox (look for the sign-up emails from GitHub, Cloudflare and Prop-Line).
 
-Everything is on free plans. There is nothing to pay and nothing to renew, apart from the GitHub
-token if you ever give it an expiry date.
+Everything except the AI assistant is on free plans. There is nothing to pay and nothing to renew,
+apart from the GitHub token if you ever give it an expiry date. The assistant is billed by
+Anthropic per question (each answer shows its rough cost), so set a monthly spend limit there.
 
 ## 4. What the site does
 
-### Home screen
+### Layout
+
+Four tabs at the bottom: **Matches**, **Team news**, **Ask** and **History**. At the top: when the
+data was updated, a **refresh** button (newest data, and the open match's odds, injuries and
+line-ups checked again) and **Settings** (the AI key, model, web search and voice).
+
+### Home screen (Matches)
 
 - **Fixtures first.** The coming days' matches in every covered competition, grouped by
-  competition, with a **competition filter** and **day buttons** (Today, Tomorrow, then the next
-  days).
+  competition, with **sport chips** (Soccer, NBA, NFL, NHL, MLB, Tennis), a **competition
+  filter** and **day buttons** (Today, Tomorrow, then the next days). Each match shows both
+  badges and, for matches in the next 24 hours, the model's chances, the draw, how many key
+  players are out and whether line-ups are in.
 - **Your matches.** A row listing the matches you have opened before. Each one is saved on that
   device (see "Saved matches" below).
 - **Any two teams.** A picker to analyse any two teams or players from the same competition as a
   hypothetical match.
-- **"Team data updated ..."** under the title shows when the data was last refreshed. If it is
-  more than 3 hours old the line turns amber and says "may be out of date", which means the timer
+- **The update time** at the top (a green dot and a time) shows when the data was last refreshed.
+  If it is more than 3 hours old it turns amber and says "Data N h old", which means the timer
   has stopped.
 - **Installable.** It has an icon and a home-screen manifest, so it opens like an app from the
   phone's home screen.
 
 ### A match
+
+A match opens full screen. **Swipe left or right** (or use the arrows at the top) for the next or
+previous match in the same competition; **Back** returns to the list where you were.
 
 From top to bottom:
 
@@ -86,6 +103,9 @@ From top to bottom:
    often picks in that market were right this season.
 6. **What the numbers say.** Plain-language reasons: form, attack and defence, home and away
    records, injuries, rest and so on.
+7. **Team news.** Each side's injury report with each player's share of the team's usual
+   output, whether the line-up is announced, and the latest headlines (tap to read). An
+   **Ask AI about this match** button sends the match to the assistant.
 7. **Availability** (not tennis). Each side's key players marked In, ? or Out, pre-set from the
    injury report or the announced line-up. You can change them and the numbers update. Also the
    starting goalie (NHL) or starting pitcher (MLB), prefilled from the announced starters.
@@ -103,6 +123,43 @@ From top to bottom:
 
 **Tennis matches** also have a best-of-3 or best-of-5 switch. Men's main-draw matches at the
 four majors are set to best of 5.
+
+### Team news
+
+Every match in the next 24 hours, checked every 15 minutes: first the **biggest absences** across
+all of them (player, team, status, share of the team's output), then each match with the model's
+and the bookmaker's favourite, both sides' injuries, line-ups and headlines. Soccer feeds carry no
+injury report, only line-ups about an hour before kick-off.
+
+### Pick history
+
+- Every update **locks** the site's picks for each match starting in the next 24 hours, exactly
+  as the site shows them then (the same code as the page): the result pick, the confident picks,
+  value picks (the model's chance beats the bookmaker's price by 5% or more), the bookmaker's
+  prices and who the model expected to play. It is locked again on each update until kick-off,
+  then never changed.
+- After the match it is **graded** with the backtest's rules, and **reviewed**: the score
+  against the expected score, upsets, whether the bookmaker saw it coming, players expected to
+  play who did not (or the other way round), a different goalie or starting pitcher, and
+  team-stat picks that missed by a lot.
+- The History tab shows the totals (result picks right, the bookmaker's favourite on the same
+  games, confident picks against what the model said, value-pick profit or loss), **where it
+  goes wrong** across all matches, a table by sport, and every match with its picks and review.
+- It started on 16 December 2026, so its numbers are small at first. Postponed matches are
+  marked "not played" and left out.
+
+### Ask (the AI assistant)
+
+- A chat with Claude that answers from the site's own data through tools: the fixture list,
+  the full analysis of any match with live prices, injuries and line-ups, today's team news, the
+  pick history and the backtest. It can also search the web for late news (Settings).
+- **Talk to it:** the mic button (where the phone's browser supports it). **Hear it:** "Read
+  aloud" under each answer, or turn on "Read answers out loud" in Settings.
+- Runs on **your own Claude API key** (Settings). The key is kept only in that phone's browser
+  and sent only to Anthropic. Model choice: Claude Opus 5.5 (default, most thorough), Sonnet 5.5
+  (faster, about half the price) or Haiku 5.5 (cheapest). Each answer shows its rough cost.
+- It is told to be straight: picks are leans, the bookmaker is usually closer, and it must not
+  suggest stake sizes. The chat is kept on the phone until **New chat**.
 
 ### Saved matches
 
@@ -263,6 +320,8 @@ because it still includes the margin.
 | Tennis results, players, fixtures | ESPN tennis scoreboards (two years of results) | Every update |
 | Tennis match-winner prices | Prop-Line: the middle price of all bookmakers listing the match, matched to ESPN's fixtures by player names and start time | Every update |
 | Odds, injuries, line-ups, probable starters (soccer and US sports) | ESPN's summary for that match, fetched by your phone when you open it | Each time you open a match (or from the saved copy) |
+| Team news and the pick-history locks | The same ESPN summaries, read by each update for every match in the next 24 hours | Every update |
+| Late news in the assistant's answers | Claude's web search, when it is on in Settings | When you ask |
 
 ESPN's feeds are unofficial: free and open, but undocumented, so they could change. Each
 competition updates on its own, so if one fails the others carry on and the site keeps that
@@ -276,6 +335,8 @@ competition's last good data.
    - downloads the latest data;
    - rebuilds every competition file in `public/data/`;
    - adds the tennis prices (`propline.js`);
+   - then `history.js` locks, grades and reviews picks, writes today's team news, and saves the
+     history to the `pick-history` branch (if that step fails, the site is still published);
    - marks the page's scripts with a version code, so phones load new versions straight away;
    - publishes the site to GitHub Pages.
    
@@ -289,7 +350,7 @@ Things that work in your favour:
 - GitHub switches off scheduled workflows in public repositories after 60 days without
   activity. Only the backup timer has a schedule, so the main update can never be switched off.
 - The Cloudflare timer works whether or not any computer is on.
-- If updates ever stop, the amber "may be out of date" line shows it.
+- If updates ever stop, the amber "Data N h old" label at the top shows it.
 
 ## 10. How good it is (honest results)
 
@@ -403,7 +464,8 @@ differ a lot, the bookmaker is usually right.
 | `README.md` | Summary, the "Keeping it running" guide, and how to run it on a computer |
 | `PROJECT.md` | This file |
 | `public/index.html` | The page: layout and styles |
-| `public/app.js` | Everything you see and tap: fixtures, match page, markets, odds, saved matches |
+| `public/app.js` | Everything you see and tap: tabs, fixtures, match page and swipe, markets, odds, saved matches, team news, history, refresh |
+| `public/ai.js` | The AI assistant: chat, tools that read the site's data, voice, Settings |
 | `public/model.js` | Copy of `model.js` for the browser (made by each update) |
 | `public/manifest.json`, `public/icon-*.png` | Home-screen app name and icons |
 | `public/data/*.json` | The data the site reads: one file per competition, plus `fixtures.json` and `index.json`. Rebuilt by every update |
@@ -411,6 +473,8 @@ differ a lot, the bookmaker is usually right.
 | `competitions.js` | The list of leagues and cups, and which leagues each cup's teams come from |
 | `lib.js` | Downloading from ESPN, extracting game and player records, availability maths |
 | `build-data.js` | The update: builds `public/data`, adds tennis prices, stamps script versions |
+| `history.js` | The pick history (lock, grade, review) and today's team news (`news.json`, `history.json`) |
+| `pick-history` branch | The stored history: `picks/YYYY-MM-DD.json`, one file per day |
 | `tennis.js` | Tennis results, ratings, fixtures, tuning and backtest |
 | `propline.js` | Tennis prices from Prop-Line, matched to fixtures |
 | `strength.js`, `strength.json` | League strengths for cup ties between leagues |
@@ -451,6 +515,14 @@ differ a lot, the bookmaker is usually right.
 - The "Keeping it running" guide in the README.
 - Saved matches: reopening a match is instant, and your changes are kept.
 - This document.
+
+**17 December 2026**
+- Pick history: picks locked before kick-off, graded after, with a review of what went wrong. The
+  first night graded 15 matches.
+- The page's match set-up moved into `model.js`, shared with the history, so the history records
+  exactly what the site showed. The confident picks now hold at most 4 player lines.
+- New design: tabs, fixture cards with badges and chances, swipe between matches, Team news page.
+- The AI assistant (Ask) with your own Claude API key, voice, Settings and a refresh button.
 
 Every change, with its explanation, is in the repository's commit history (the **Commits** link
 on the repository page).
