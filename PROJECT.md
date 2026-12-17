@@ -66,9 +66,11 @@ ElevenLabs have free tiers), so set a spend limit with each.
 
 ### Layout
 
-Four tabs at the bottom: **Matches**, **Team news**, **Ask** and **History**. At the top: when the
-data was updated, a **refresh** button (newest data, and the open match's odds, injuries and
-line-ups checked again) and **Settings** (the AI key, model, web search and voice).
+Four tabs at the bottom: **Matches**, **Team news**, **Ask** and **History**. At the top: a dot
+showing whether the data is fresh (the update time is under the Matches title), a **light/dark**
+switch (sun or moon), a **refresh** button (newest data, and the open match's odds, injuries and
+line-ups checked again) and **Settings** (Look: dark, light or same as the phone; the AI brains;
+the voices).
 
 ### Home screen (Matches)
 

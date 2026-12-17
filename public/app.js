@@ -64,6 +64,28 @@ function parseOdds(s) {
   return n > 1 ? n : null;
 }
 
+// ---------- Dark and light mode ----------
+// The choice ('dark', 'light' or 'auto' = same as the phone) is kept on this device. The page's
+// head applies it before drawing; this keeps it current and runs the switch.
+const THEME_KEY = 'match-analyzer-theme', SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>', MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+const lightMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : { matches: false };
+const themePref = () => { try { return localStorage.getItem(THEME_KEY) || 'dark'; } catch { return 'dark'; } };
+function applyTheme() {
+  const p = themePref(), light = p === 'light' || (p === 'auto' && lightMQ.matches);
+  document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+  document.querySelector('meta[name=theme-color]').content = light ? '#eef2f8' : '#070b14';
+  document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]').content = light ? 'default' : 'black-translucent';
+  const b = $('#theme');
+  if (b) { const t = light ? 'Switch to dark mode' : 'Switch to light mode'; b.innerHTML = light ? MOON : SUN; b.title = t; b.setAttribute('aria-label', t); }
+}
+function setTheme(p) { try { localStorage.setItem(THEME_KEY, p); } catch { /* storage blocked: applies until the page is closed */ } applyTheme(); }
+// 'Same as phone' follows a change of the phone's setting: when the phone says so, and in any case when
+// the app is opened again (some phones don't announce the change to an open page).
+const followPhone = () => { if (themePref() === 'auto') applyTheme(); };
+if (lightMQ.addEventListener) lightMQ.addEventListener('change', followPhone); else lightMQ.addListener?.(followPhone);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) followPhone(); });
+window.addEventListener('focus', followPhone);
+
 // Loads the data files (bust: skip the browser's copy, for the refresh button).
 async function loadData(bust = '') {
   index = await getJSON('data/index.json' + bust);
@@ -75,6 +97,9 @@ async function loadData(bust = '') {
   upd.innerHTML = age > 3 ? `Data ${Math.round(age)} h old` : `<span class="hide-xs">Updated </span>${esc(hm(index.generated))}`;
   upd.title = 'Team data updated ' + dayTime(index.generated) + (age > 3 ? ': may be out of date' : '');
   upd.classList.toggle('stale', age > 3);
+  const u2 = $('#upd2'); // the same on the Matches page, where small phones show it
+  u2.textContent = age > 3 ? `Data ${Math.round(age)} hours old: the 15-minute timer may have stopped` : `Updated ${hm(index.generated)}`;
+  u2.classList.toggle('stale', age > 3);
 }
 // One competition's data file, kept for 15 minutes on this visit.
 async function leagueData(key, bust = '') {
@@ -124,6 +149,8 @@ async function init() {
   $('#prev').addEventListener('click', () => step(-1)); $('#next').addEventListener('click', () => step(1));
   bindSwipe();
   $('#refresh').addEventListener('click', refresh);
+  applyTheme();
+  $('#theme').addEventListener('click', () => setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'));
   history.replaceState({ v: 'matches' }, '');
   window.addEventListener('popstate', e => showView(e.state?.v || 'matches', false));
   await loadLeague();
@@ -632,7 +659,7 @@ function histCard(r) {
 
 // For the assistant (ai.js): the data and helpers it reads through its tools.
 window.App = {
-  esc, getJSON, compName, sportOf, showView, toast,
+  esc, getJSON, compName, sportOf, showView, toast, themePref, setTheme,
   get index() { return index; }, get FX() { return FX; }, get NEWS() { return NEWS; }, get NEWSBY() { return NEWSBY; },
   CUR: () => CUR, loadData: key => leagueData(key),
   fetchLive: async (L, id) => Model.parseLive(await getJSON(`${FEED}${L.sport}/${L.key}/summary?event=${id}`), L),

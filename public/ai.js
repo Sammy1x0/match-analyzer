@@ -620,8 +620,10 @@ const voiceRow = v => `<div class="sitem ${v.id === conf.voice ? 'on' : ''}"><la
 function renderSettings() {
   $('#sbody').innerHTML = `
     <div class="shead"><b>Settings</b><button class="ib" data-close aria-label="Close">✕</button></div>
-    <p class="note" style="margin-top:-4px">Your keys are kept only on this phone, in this browser, and each one is sent only to its own service. Anyone using this browser can use them, so set a spend limit with each service.</p>
-    <h2>Brain (the AI that answers)</h2>
+    <h2>Look</h2>
+    <div class="seg3">${[['dark', 'Dark'], ['light', 'Light'], ['auto', 'Same as phone']].map(([v, n]) => `<button data-theme="${v}" class="${App.themePref() === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <p class="note" style="margin:14px 0 0">Your keys are kept only on this phone, in this browser, and each one is sent only to its own service. Anyone using this browser can use them, so set a spend limit with each service.</p>
+    <h2 style="margin-top:16px">Brain (the AI that answers)</h2>
     <div class="slist">${conf.brains.length ? conf.brains.map(brainRow).join('') : '<p class="note" style="margin:0">No brain yet. Add Claude, ChatGPT, Gemini or any other, with your own key.</p>'}</div>
     ${form?.type === 'brain' ? brainForm() : '<button class="addbtn" data-add="brain">+ Add a brain</button>'}
     <h2 style="margin-top:22px">Voice (reads answers out loud)</h2>
@@ -669,6 +671,7 @@ function bindSettings() {
   const box = $('#sbody'), on = (sel, ev, fn) => box.querySelectorAll(sel).forEach(el => el.addEventListener(ev, e => { if (ev === 'click') e.preventDefault(); fn(el); }));
   const val = el => (el.type === 'checkbox' ? el.checked : el.value);
   on('[data-close]', 'click', () => $('#settings').close());
+  on('[data-theme]', 'click', el => { App.setTheme(el.dataset.theme); renderSettings(); });
   on('input[name=brain]', 'change', el => { conf.brain = el.value; saveConf(); renderSettings(); renderChat(); });
   on('input[name=voice]', 'change', el => { conf.voice = el.value; saveConf(); renderSettings(); renderChat(); });
   on('[data-speak]', 'change', el => { conf.speak = el.checked; saveConf(); });
