@@ -52,7 +52,7 @@ async function lock(records, now) {
     const same = old && JSON.stringify({ ...old, at: 0 }) === JSON.stringify({ ...rec, at: 0 });
     if (!same) records.set(key, rec);
     locked++;
-    if (!isT) news.push(newsEntry(L, f, H, A, st, live, rec));
+    news.push(newsEntry(L, f, H, A, st, live, rec));
   });
   return { locked, skipped, due: fixtures.length, news };
 }
@@ -106,7 +106,7 @@ function newsEntry(L, f, H, A, st, live, rec) {
       .sort((x, y) => (y.imp ?? -1) - (x.imp ?? -1));
     return { inj, ms: rec.av ? rec.av[t === H ? 'h' : 'a'].ms : null, lu: !!live?.lineup[t.id] };
   };
-  return { c: f.c, id: f.id, d: f.d, hn: H.name, an: A.name, p: rec.p, pk: rec.pk, bk: rec.bk || null, home: side(H), away: side(A), news: live?.news || [] };
+  return { c: f.c, id: f.id, d: f.d, h: H.id, a: A.id, hn: H.name, an: A.name, p: rec.p, pk: rec.pk, e: rec.e, bk: rec.bk || null, home: side(H), away: side(A), news: live?.news || [] };
 }
 
 // ---------- Grade ----------
@@ -170,7 +170,7 @@ async function grade(r, now) {
 // ---------- Review: where it went wrong (or right) ----------
 function review(r, box) {
   const out = [], isT = r.s === 'tennis', cfg = model.SPORTS[r.s];
-  const nm = k => (k === 'h' ? r.hn : r.an), pickTxt = k => (k === 'd' ? 'a draw' : `${nm(k)} to win`), happened = k => (k === 'd' ? 'a draw' : `${nm(k)} winning`);
+  const poss = n => (/s$/.test(n) ? n + "'" : n + "'s"), nm = k => (k === 'h' ? r.hn : r.an), pickTxt = k => (k === 'd' ? 'a draw' : `${nm(k)} to win`), happened = k => (k === 'd' ? 'a draw' : `${nm(k)} winning`);
   const dp = r.s === 'basketball' || r.s === 'football' ? 0 : 1;
   out.push(isT
     ? `${r.res === 'h' ? r.hn : r.an} won ${Math.max(...r.sc)}–${Math.min(...r.sc)} in sets${r.sets ? ` (${r.sets})` : ''}${r.ret ? ', by retirement' : ''}. The model expected about ${r.e[0].toFixed(1)}–${r.e[1].toFixed(1)} in sets.`
@@ -195,9 +195,9 @@ function review(r, box) {
       for (const [id, name, imp, av] of r.av[side].ps) {
         if (imp < 0.05) continue;
         const act = played[id] ?? 0;
-        if (av >= 0.5 && act === 0) lines.push([imp, `${name} (${pct(imp)} of ${team}'s usual output) was expected to play but ${r.s === 'soccer' ? 'was not in the squad' : 'did not play'}.`]);
-        else if (r.s === 'soccer' && av >= 0.75 && act > 0 && act < 1) lines.push([imp * 0.6, `${name} (${pct(imp)} of ${team}'s usual output) was expected to start but was only on the bench.`]);
-        else if (av < 0.5 && act >= 1) lines.push([imp, `${name} (${pct(imp)} of ${team}'s usual output) was treated as out but played.`]);
+        if (av >= 0.5 && act === 0) lines.push([imp, `${name} (${pct(imp)} of ${poss(team)} usual output) was expected to play but ${r.s === 'soccer' ? 'was not in the squad' : 'did not play'}.`]);
+        else if (r.s === 'soccer' && av >= 0.75 && act > 0 && act < 1) lines.push([imp * 0.6, `${name} (${pct(imp)} of ${poss(team)} usual output) was expected to start but was only on the bench.`]);
+        else if (av < 0.5 && act >= 1) lines.push([imp, `${name} (${pct(imp)} of ${poss(team)} usual output) was treated as out but played.`]);
       }
       const g = r.gk?.[side], actual = lib.startingGoalie(b);
       if (g && actual && actual !== g[0]) { const who = (b.goalies || []).find(x => x.id === actual)?.n || 'someone else'; lines.push([0.2, `${team}: the model expected ${g[1]} to start ${r.s === 'baseball' ? 'on the mound' : 'in goal'}, but ${who} did.`]); }

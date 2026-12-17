@@ -157,9 +157,10 @@ function trackRecords() {
     }
   }
   // Cups: fixtures from the feed, teams (with everything known about them) from their leagues.
-  const K = lib.strengths('live'), byTeam = new Map(), all = [];
+  const K = lib.strengths('live'), byTeam = new Map(), all = [], logos = new Map();
   for (const lg of ok) {
     const data = JSON.parse(fs.readFileSync(path.join(OUT, `${lg.key}.json`), 'utf8'));
+    for (const t of data.teams) if (t.logo) logos.set(t.id, t.logo);
     for (const f of data.fixtures) all.push({ c: lg.key, id: f.id, d: f.d, h: f.h, a: f.a, hn: f.hn, an: f.an, n: f.neutral ? 1 : undefined });
     if (lg.sport === 'soccer') for (const t of data.teams) if (t.gp > 0) byTeam.set(t.id, { ...t, lg: lg.key, lgName: lg.name, avg: data.leagueAvg, k: K[lg.key] || 1, savg: data.statsAvg });
   }
@@ -194,6 +195,7 @@ function trackRecords() {
   for (const data of tennisOk) for (const f of data.fixtures) all.push({ c: data.key, id: f.id, d: f.d, h: f.h, a: f.a, hn: f.hn, an: f.an, t: f.t });
   for (const cup of cupsOk) { const data = JSON.parse(fs.readFileSync(path.join(OUT, `${cup.key}.json`), 'utf8')); for (const f of data.fixtures) all.push({ c: cup.key, id: f.id, d: f.d, h: f.h, a: f.a, hn: f.hn, an: f.an, n: f.neutral ? 1 : undefined }); }
   all.sort((x, y) => new Date(x.d) - new Date(y.d));
+  for (const f of all) { if (logos.has(f.h)) f.hl = logos.get(f.h); if (logos.has(f.a)) f.al = logos.get(f.a); } // team badges for the fixture list
   fs.writeFileSync(path.join(OUT, 'fixtures.json'), JSON.stringify(all));
   console.log(`${all.length} upcoming fixtures in total`);
 

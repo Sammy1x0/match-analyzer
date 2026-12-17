@@ -9,6 +9,21 @@ const FEED = 'https://site.api.espn.com/apis/site/v2/sports/';
 const DAY = 86400000;
 
 let index = null, L = null, teamMap = new Map(), FX = [], fxDay = null;
+// NEWS: today's team news and the model's lean for matches in the next 24 hours (news.json, from the
+// update). HIST: the pick history (history.json), loaded when the History tab opens.
+let NEWS = { matches: [] }, NEWSBY = new Map(), HIST = null, SPORT = '';
+const SPORTS_UI = [['soccer', 'Soccer'], ['basketball', 'NBA'], ['football', 'NFL'], ['hockey', 'NHL'], ['baseball', 'MLB'], ['tennis', 'Tennis']];
+const sportOf = c => index.leagues.find(l => l.key === c)?.sport;
+const compName = c => index.leagues.find(l => l.key === c)?.name || c;
+const hm = d => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const dayTime = d => new Date(d).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const ago = d => { if (!d) return ''; const h = (Date.now() - new Date(d)) / 3600000; return h < 1 ? `${Math.max(1, Math.round(h * 60))} min ago` : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`; };
+const initials = n => String(n).split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const badge = (url, name) => (url ? `<img class="logo" src="${esc(url)}" alt="" loading="lazy">` : `<span class="ini">${esc(initials(name))}</span>`);
+const stCls = s => (/out|injur|suspend|reserve/i.test(s) ? 'out' : /question|doubt|day|probable|game time/i.test(s) ? 'q' : 'ok');
+// What to say when a side has nobody listed: soccer feeds carry no injury report, only line-ups.
+const noneTxt = (sport, lu) => (lu ? 'No absences listed' : sport === 'soccer' ? 'No injury report in the feed; line-ups arrive about an hour before kick-off' : 'No injuries reported');
+const emptyBox = (t, x) => `<div class="card empty"><b>${esc(t)}</b>${esc(x)}</div>`;
 const dayKey = d => new Date(d).toDateString();
 // Per-match state. avail: teamId -> playerId -> 0..1. mine: what the user changed by hand.
 let S = null;
@@ -37,7 +52,7 @@ const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveMat
 function renderSaved() {
   const box = $('#saved'); if (!box) return;
   const list = FX.filter(f => SAVED[matchKey(f.c, f.h, f.a)]).sort((a, b) => new Date(a.d) - new Date(b.d)).slice(0, 12);
-  box.innerHTML = list.length ? `<div class="fxc" style="margin-top:0">Your matches <span style="text-transform:none;letter-spacing:0">(saved on this device)</span></div><div class="days saved">${list.map((f, i) => `<button data-i="${i}">${esc(f.hn)} v ${esc(f.an)} <span class="muted">${esc(new Date(f.d).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}</span></button>`).join('')}</div>` : '';
+  box.innerHTML = list.length ? `<div class="comp" style="margin-top:6px"><i style="background:var(--warn)"></i>Your matches <span style="text-transform:none;letter-spacing:0;font-weight:500">(saved on this device)</span></div><div class="days saved">${list.map((f, i) => `<button data-i="${i}">${esc(f.hn)} v ${esc(f.an)}<span class="muted">${esc(new Date(f.d).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}</span></button>`).join('')}</div>` : '';
   box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => openFixture(list[+b.dataset.i])));
 }
 
@@ -55,15 +70,28 @@ async function init() {
   const grp = (label, f) => { const o = index.leagues.filter(f).map(l => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join(''); return o ? `<optgroup label="${label}">${o}</optgroup>` : ''; };
   const groups = () => grp('Soccer leagues', l => l.sport === 'soccer' && !l.cup) + grp('Soccer cups', l => l.cup) + grp('Basketball, American football, hockey, baseball, tennis', l => l.sport !== 'soccer');
   $('#league').innerHTML = groups();
-  FX = (await getJSON('data/fixtures.json').catch(() => [])).filter(f => new Date(f.d) > Date.now() - 3 * 3600000);
+  [FX, NEWS] = await Promise.all([getJSON('data/fixtures.json').catch(() => []), getJSON('data/news.json').catch(() => ({ matches: [] }))]);
+  FX = FX.filter(f => new Date(f.d) > Date.now() - 3 * 3600000);
+  NEWSBY = new Map(NEWS.matches.map(m => [`${m.c}:${m.id}`, m]));
   const have = new Set(FX.map(f => f.c));
-  $('#fcomp').innerHTML = '<option value="">All competitions</option>' + grp('Soccer leagues', l => l.sport === 'soccer' && !l.cup && have.has(l.key)) + grp('Soccer cups', l => l.cup && have.has(l.key)) + grp('Basketball, American football, hockey, baseball, tennis', l => l.sport !== 'soccer' && have.has(l.key));
+  const fillComps = () => { const ok = l => have.has(l.key) && (!SPORT || l.sport === SPORT); $('#fcomp').innerHTML = `<option value="">${SPORT ? 'All ' + SPORTS_UI.find(x => x[0] === SPORT)[1] + ' competitions' : 'All competitions'}</option>` + grp('Soccer leagues', l => l.sport === 'soccer' && !l.cup && ok(l)) + grp('Soccer cups', l => l.cup && ok(l)) + grp('Basketball, American football, hockey, baseball, tennis', l => l.sport !== 'soccer' && ok(l)); };
+  const sports = SPORTS_UI.filter(([k]) => FX.some(f => sportOf(f.c) === k));
+  $('#sports').innerHTML = `<button data-s="" class="on">All</button>` + sports.map(([k, n]) => `<button data-s="${k}">${n}</button>`).join('');
+  $('#sports').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { SPORT = b.dataset.s; $('#sports').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); fillComps(); fxDay = null; renderFixtures(); }));
+  fillComps();
   $('#fcomp').addEventListener('change', () => { fxDay = null; renderFixtures(); });
   renderFixtures(); renderSaved();
   $('#league').addEventListener('change', loadLeague);
-  $('#go').addEventListener('click', () => startMatch());
+  $('#go').addEventListener('click', () => { NAV = []; NAVI = -1; showView('match', true); navBar(); startMatch(); });
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view, true)));
+  $('#back').addEventListener('click', () => (history.state?.v === 'match' && history.length > 1 ? history.back() : showView('matches', true)));
+  $('#prev').addEventListener('click', () => step(-1)); $('#next').addEventListener('click', () => step(1));
+  bindSwipe();
+  history.replaceState({ v: 'matches' }, '');
+  window.addEventListener('popstate', e => showView(e.state?.v || 'matches', false));
   const age = (Date.now() - new Date(index.generated)) / 3600000, upd = $('#updated');
-  upd.textContent = 'Team data updated ' + new Date(index.generated).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + (age > 3 ? ` (${Math.round(age)} hours ago: may be out of date)` : '');
+  upd.textContent = age > 3 ? `Data ${Math.round(age)} h old` : 'Updated ' + hm(index.generated);
+  upd.title = 'Team data updated ' + dayTime(index.generated) + (age > 3 ? ': may be out of date' : '');
   upd.classList.toggle('stale', age > 3);
   await loadLeague();
 }
@@ -82,28 +110,71 @@ async function loadLeague() {
 
 // ---------- Fixture list: every competition, by day ----------
 function renderFixtures() {
-  const comp = $('#fcomp').value, list = FX.filter(f => !comp || f.c === comp);
+  const comp = $('#fcomp').value, list = FX.filter(f => (!comp || f.c === comp) && (!SPORT || sportOf(f.c) === SPORT));
   const days = [...new Set(list.map(f => dayKey(f.d)))].slice(0, comp ? 12 : 8);
   if (!days.includes(fxDay)) fxDay = days[0] || null;
   const today = dayKey(Date.now()), tomorrow = dayKey(Date.now() + DAY);
   $('#days').innerHTML = days.map(d => `<button data-day="${esc(d)}" class="${d === fxDay ? 'on' : ''}">${d === today ? 'Today' : d === tomorrow ? 'Tomorrow' : esc(new Date(d).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }))}</button>`).join('');
   document.querySelectorAll('#days button').forEach(b => b.addEventListener('click', () => { fxDay = b.dataset.day; renderFixtures(); }));
   const box = $('#fxlist'); box.innerHTML = '';
-  if (!days.length) { box.innerHTML = '<span class="muted">No fixtures listed for the coming days. Use "Any two teams" below.</span>'; return; }
+  if (!days.length) { box.innerHTML = emptyBox('No fixtures listed', 'Nothing in the coming days for this choice. Use "Any two teams" below.'); return; }
   for (const l of index.leagues) {
     const rows = list.filter(f => f.c === l.key && dayKey(f.d) === fxDay); if (!rows.length) continue;
-    const hd = document.createElement('div'); hd.className = 'fxc'; hd.textContent = l.name; box.appendChild(hd);
-    for (const f of rows) {
-      const b = document.createElement('button'); b.className = 'fxr';
-      b.innerHTML = `<time>${esc(new Date(f.d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</time><span>${esc(f.hn)} <span class="muted">v</span> ${esc(f.an)}</span>`;
-      b.addEventListener('click', () => { document.querySelectorAll('.fxr.on').forEach(x => x.classList.remove('on')); b.classList.add('on'); openFixture(f); });
-      box.appendChild(b);
-    }
+    const hd = document.createElement('div'); hd.className = 'comp'; hd.innerHTML = `<i style="background:${SPORT_DOT[l.sport] || 'var(--home)'}"></i>${esc(l.name)}`; box.appendChild(hd);
+    for (const f of rows) { const b = fxRow(f); b.addEventListener('click', () => openFixture(f)); box.appendChild(b); }
   }
 }
-async function openFixture(f) {
-  $('#out').innerHTML = '<div class="card muted">Loading…</div>';
-  $('#out').scrollIntoView({ behavior: 'smooth', block: 'start' });
+const SPORT_DOT = { soccer: 'var(--home)', basketball: '#fb923c', football: '#a78bfa', hockey: 'var(--away)', baseball: '#f472b6', tennis: '#facc15' };
+// One fixture row: badges, both names, and (for matches in the next 24 hours) the model's chances,
+// the draw, key players out and whether line-ups are in.
+function fxRow(f) {
+  const nw = NEWSBY.get(`${f.c}:${f.id}`), b = document.createElement('button'); b.className = 'fxr';
+  const p = nw?.p, cls = k => (p ? (nw.pk === k ? 'fav' : 'dog') : '');
+  let meta = '';
+  if (p) {
+    const outs = [...nw.home.inj, ...nw.away.inj].filter(i => stCls(i.s) === 'out' && (i.imp ?? 0) >= 0.05).length;
+    meta = `<div class="meta"><div class="lbar"><i class="h" style="width:${p.h * 100}%"></i>${p.d != null ? `<i class="d" style="width:${p.d * 100}%"></i>` : ''}<i class="a" style="width:${p.a * 100}%"></i></div>${p.d != null ? `<span class="badge n">Draw ${pct(p.d)}</span>` : ''}${outs ? `<span class="badge">${outs} key out</span>` : ''}${nw.home.lu || nw.away.lu ? '<span class="badge ok">Line-ups in</span>' : ''}</div>`;
+  }
+  const pc = k => (p ? `<span class="pc ${nw.pk === k ? 'hi' : ''}">${pct(p[k])}</span>` : '<span></span>');
+  b.innerHTML = `<time>${esc(hm(f.d))}</time><div class="tm ${cls('h')}">${badge(f.hl, f.hn)}<span>${esc(f.hn)}</span></div>${pc('h')}<div class="tm ${cls('a')}">${badge(f.al, f.an)}<span>${esc(f.an)}</span></div>${pc('a')}${meta}`;
+  return b;
+}
+
+// ---------- Views: Matches, one match, Team news, History ----------
+let CUR = 'matches', listY = 0, NAV = [], NAVI = -1;
+function showView(v, push) {
+  if (CUR === 'matches' && v !== 'matches') listY = window.scrollY;
+  document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === (v === 'match' ? 'matches' : v)));
+  const was = CUR; CUR = v;
+  if (push && !(v === 'match' && was === 'match')) history.pushState({ v }, '');
+  if (v === 'matches') requestAnimationFrame(() => window.scrollTo(0, listY)); else window.scrollTo(0, 0);
+  if (v === 'news') renderNews();
+  if (v === 'history') renderHistory();
+}
+// The bar above a match: back, which match this is in its competition, previous and next.
+function navBar() {
+  const f = NAV[NAVI], on = NAVI >= 0;
+  $('#prev').style.display = $('#next').style.display = on ? '' : 'none';
+  $('#prev').disabled = !on || NAVI === 0; $('#next').disabled = !on || NAVI >= NAV.length - 1;
+  $('#mpos').innerHTML = on ? `<b>${esc(compName(f.c))}</b> · ${NAVI + 1} of ${NAV.length}` : `<b>${esc(L?.name || '')}</b>`;
+}
+function step(d) { const j = NAVI + d; if (NAVI >= 0 && NAV[j]) openFixture(NAV[j], d); }
+// Swipe left for the next match, right for the previous one (not while scrolling a table sideways).
+function bindSwipe() {
+  let t0 = null; const v = $('#v-match');
+  v.addEventListener('touchstart', e => { const t = e.touches[0]; t0 = e.touches.length > 1 || e.target.closest('.scroll, input, select, .seg, .chiprow, .days') ? null : { x: t.clientX, y: t.clientY, at: Date.now() }; }, { passive: true });
+  v.addEventListener('touchend', e => { if (!t0) return; const t = e.changedTouches[0], dx = t.clientX - t0.x, dy = t.clientY - t0.y; if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy) && Date.now() - t0.at < 900) step(dx < 0 ? 1 : -1); t0 = null; }, { passive: true });
+  document.addEventListener('keydown', e => { if (CUR !== 'match' || e.target.closest('input, select, textarea')) return; if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+}
+
+// dir: 1 or -1 when moving to the next or previous match (swipe or arrows).
+async function openFixture(f, dir) {
+  NAV = FX.filter(x => x.c === f.c); NAVI = NAV.findIndex(x => x.id === f.id && x.h === f.h);
+  if (NAVI < 0) { NAV = []; NAVI = -1; }
+  showView('match', !dir); navBar();
+  const out = $('#out'); out.innerHTML = '<div class="card muted">Loading…</div>';
+  out.classList.remove('slide-l', 'slide-r'); if (dir) { void out.offsetWidth; out.classList.add(dir > 0 ? 'slide-l' : 'slide-r'); }
   try {
     if (!L || L.key !== f.c) { $('#league').value = f.c; await loadLeague(); }
     if (!teamMap.has(f.h) || !teamMap.has(f.a)) throw new Error('This match is not in the data yet. It will appear after the next data refresh.');
@@ -241,7 +312,7 @@ function render() {
   document.querySelectorAll('#out details[data-cat]').forEach(d => { S.open[d.dataset.cat] = d.open; });
   let html = '';
 
-  html += `<div class="card"><div class="head">
+  html += `${NAVI >= 0 && NAV.length > 1 ? '<div class="swipehint">Swipe left or right for the next match</div>' : ''}<div class="card hero"><div class="kick">${esc(L.name)}${S.fixture ? ' · ' + esc(dayTime(S.fixture.d)) : ' · hypothetical match'}</div><div class="head">
       <div class="team">${logo(H)}<div><div class="nm">${esc(H.name)}</div><div class="rc">${esc(rec(H) + venue('home'))}</div></div></div>
       <div class="xscore"><div class="l">${tennis ? 'Expected sets' : 'Expected score'}</div><div class="n">${f(m.expHome)} – ${f(m.expAway)}</div></div>
       <div class="team r">${logo(A)}<div><div class="nm">${esc(A.name)}</div><div class="rc">${esc(rec(A) + venue('away'))}</div></div></div>
@@ -268,6 +339,7 @@ function render() {
     <p class="note" style="margin:10px 0 0">A pick is the outcome the model rates most likely in each market, not a guarantee. Every market below has its own pick marked.</p></div>`;
 
   html += `<div class="card"><h2>What the numbers say</h2><ul class="pts">${read.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`;
+  html += newsCard();
 
   // Availability
   const availCard = t => {
@@ -433,4 +505,94 @@ function updateEdges() {
     : '<b>Nothing stands out at these prices.</b> <span class="muted">The model does not rate any entered outcome as better than its odds.</span>';
 }
 
-init().catch(e => { $('#out').innerHTML = `<div class="card err">${esc(e.message)}</div>`; });
+// ---------- Team news ----------
+const injRow = (name, status, imp, sub) => `<div class="inj"><span>${esc(name)}${sub ? `<small class="muted" style="display:block;font-size:11.5px">${esc(sub)}</small>` : ''}</span><span class="st ${stCls(status)}">${esc(status)}</span><span class="sh">${imp != null ? pct(imp) + ' of output' : 'not a regular'}</span></div>`;
+const headsList = (news, n = 6) => (news || []).slice(0, n).map(x => `<li><a href="${esc(x.u || '#')}" target="_blank" rel="noopener">${esc(x.h)}</a><small>${x.ty === 'Preview' ? 'Match preview' : 'News'}${x.d ? ' · ' + esc(ago(x.d)) : ''}</small></li>`).join('');
+// On the match page: who is out or doubtful for each side (with how much of the team's usual
+// output they account for), whether line-ups are in, and the latest headlines about either team.
+function newsCard() {
+  if (L.sport === 'tennis' || !S.live) return '';
+  const { H, A } = S.r, lv = S.live;
+  const side = t => {
+    const prof = new Map((t.profile?.players || []).map(p => [p.id, p])), lu = lv.lineup?.[t.id];
+    const rows = (lv.injuries?.[t.id] || []).map(i => ({ ...i, imp: prof.get(i.id)?.importance ?? null })).sort((x, y) => (y.imp ?? -1) - (x.imp ?? -1));
+    return `<div class="side"><span>${esc(t.name)}</span><span style="color:var(--good)">${lu ? 'Line-up announced' : ''}</span></div>` + (rows.length ? rows.map(i => injRow(i.name, i.status, i.imp)).join('') : `<div class="inj"><span class="muted">${noneTxt(L.sport, lu)}</span></div>`);
+  };
+  const heads = headsList(lv.news);
+  return `<div class="card"><h2>Team news</h2>${side(H)}${side(A)}${heads ? `<div class="side" style="margin-top:18px"><span>Latest headlines</span></div><ul class="heads">${heads}</ul>` : ''}
+    <p class="note" style="margin:12px 0 0">The injury report and line-ups are already in the numbers above: change anyone under availability. The model cannot read articles, so check the headlines for late news it may not have.</p></div>`;
+}
+// The Team news tab: the biggest absences across all matches in the next 24 hours, then each match.
+function renderNews() {
+  const box = $('#news'), ms = NEWS.matches.filter(m => sportOf(m.c) !== 'tennis' && new Date(m.d) > Date.now() - 2 * 3600000);
+  if (!ms.length) { box.innerHTML = emptyBox('No team news yet', 'It appears here for matches in the next 24 hours, after the next update.'); return; }
+  const abs = ms.flatMap(m => [['home', m.hn], ['away', m.an]].flatMap(([s, tn]) => m[s].inj.filter(i => (i.imp ?? 0) >= 0.04 && stCls(i.s) !== 'ok').map(i => ({ ...i, tn, m })))).sort((a, b) => b.imp - a.imp).slice(0, 15);
+  let html = `<p class="note" style="margin:-8px 2px 12px">Checked ${esc(ago(NEWS.generated))}. "Of output" = the player's share of what the team usually produces, from recent games.</p>`;
+  if (abs.length) html += `<div class="card"><h2>Biggest absences</h2>${abs.map(i => injRow(i.n, i.s, i.imp, `${i.tn} · ${compName(i.m.c)} · ${hm(i.m.d)}`)).join('')}</div>`;
+  html += ms.map((m, i) => {
+    const p = m.p, nm = k => (k === 'h' ? m.hn : k === 'a' ? m.an : 'Draw');
+    const side = (s, tn) => { const x = m[s]; return `<div class="side"><span>${esc(tn)}</span><span style="color:var(--good)">${x.lu ? 'Line-up in' : ''}</span></div>` + (x.inj.length ? x.inj.slice(0, 8).map(j => injRow(j.n, j.s, j.imp)).join('') : `<div class="inj"><span class="muted">${noneTxt(sportOf(m.c), x.lu)}</span></div>`); };
+    const heads = headsList(m.news, 3);
+    return `<div class="card nwm"><div class="top2"><span class="tt">${esc(m.hn)} v ${esc(m.an)}</span><span class="when">${esc(compName(m.c))} · ${esc(hm(m.d))}</span></div>
+      <div class="meta" style="display:flex;gap:8px;align-items:center;margin:10px 0 2px"><div class="lbar" style="height:6px"><i class="h" style="width:${p.h * 100}%"></i>${p.d != null ? `<i class="d" style="width:${p.d * 100}%"></i>` : ''}<i class="a" style="width:${p.a * 100}%"></i></div></div>
+      <div class="note">Model: <b style="color:var(--text)">${esc(nm(m.pk))} ${pct(p[m.pk])}</b>${m.bk ? ` · bookmaker: ${esc(nm(Object.keys(m.bk).reduce((x, y) => (m.bk[y] > m.bk[x] ? y : x))))} ${pct(Math.max(...Object.values(m.bk)))}` : ''}</div>
+      ${side('home', m.hn)}${side('away', m.an)}${heads ? `<div class="side" style="margin-top:14px"><span>Headlines</span></div><ul class="heads">${heads}</ul>` : ''}
+      <button class="go" data-open="${i}" style="width:100%;margin-top:12px">Open match</button></div>`;
+  }).join('');
+  box.innerHTML = html;
+  box.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => { const m = ms[+b.dataset.open], f = FX.find(x => x.c === m.c && x.id === m.id) || { c: m.c, id: m.id, d: m.d, h: m.h, a: m.a, hn: m.hn, an: m.an }; openFixture(f); }));
+}
+
+// ---------- Pick history ----------
+let histFilter = 'all';
+async function renderHistory() {
+  const box = $('#hist');
+  if (!HIST || Date.now() - HIST.at > 600000) {
+    box.innerHTML = '<div class="card muted">Loading…</div>';
+    try { HIST = { d: await getJSON('data/history.json'), at: Date.now() }; } catch { box.innerHTML = emptyBox('No history yet', 'It starts with the next update of the site.'); return; }
+  }
+  const H = HIST.d, t = H.totals || {}, recent = H.recent || [];
+  if (!recent.length) { box.innerHTML = emptyBox('Nothing locked yet', 'Picks are locked for every match in the 24 hours before kick-off.'); return; }
+  const frac = (a, b) => (b ? `${a}/${b}` : '–'), rate = (a, b) => (b ? pct(a / b) : '–');
+  let html = `<p class="note" style="margin:-8px 2px 12px">Since ${esc(new Date(H.since).toLocaleDateString([], { day: 'numeric', month: 'long' }))}: ${H.count} matches locked, ${t.games || 0} finished and graded. Updated ${esc(ago(H.generated))}.</p>`;
+  if (t.games) {
+    html += `<div class="tiles">
+      <div class="tile"><div class="k">Result picks</div><div class="v">${rate(t.pkHit, t.pk)}</div><div class="s">${frac(t.pkHit, t.pk)} right: the model's pick for win, draw or loss</div></div>
+      <div class="tile"><div class="k">Bookmaker favourite</div><div class="v">${rate(t.bkHit, t.bkGames)}</div><div class="s">${frac(t.bkHit, t.bkGames)} on games with prices; the model ${frac(t.mdlOnBk, t.bkGames)} on the same games</div></div>
+      <div class="tile"><div class="k">Confident picks</div><div class="v">${rate(t.topHit, t.top)}</div><div class="s">${frac(t.topHit, t.top)} right; the model said ${t.top ? pct(t.topSaid / t.top) : '–'} on average</div></div>
+      <div class="tile ${t.val ? (t.valProfit >= 0 ? 'g' : 'b') : ''}"><div class="k">Value picks</div><div class="v">${t.val ? (t.valProfit >= 0 ? '+' : '') + t.valProfit.toFixed(1) + 'u' : '–'}</div><div class="s">${t.val ? `${t.valWon} of ${t.val} won at the locked prices, 1 unit each` : 'Where the model beat the price by 5%+'}</div></div></div>`;
+    html += `<div class="card"><h2>Where it goes wrong</h2>${H.patterns?.length ? `<ul class="rv" style="margin:0">${H.patterns.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Patterns show once about 10 matches are graded.</span>'}
+      <p class="note" style="margin:10px 0 0">Each finished match below has its own review: tap it.</p></div>`;
+    const sp = Object.entries(H.bySport || {});
+    if (sp.length > 1) html += `<div class="card"><h2>By sport</h2><div class="scroll"><table><thead><tr><th>Sport</th><th>Games</th><th>Result</th><th>Confident</th><th>Value</th></tr></thead><tbody>${sp.map(([k, v]) => `<tr><td>${esc(SPORTS_UI.find(x => x[0] === k)?.[1] || k)}</td><td>${v.games}</td><td>${rate(v.pkHit, v.pk)}</td><td>${rate(v.topHit, v.top)}</td><td>${v.val ? (v.valProfit >= 0 ? '+' : '') + v.valProfit.toFixed(1) + 'u' : '–'}</td></tr>`).join('')}</tbody></table></div></div>`;
+  }
+  const F = [['all', 'All'], ['right', 'Pick right'], ['wrong', 'Pick wrong'], ['up', 'Upcoming']];
+  html += `<div class="chiprow" id="hf">${F.map(([k, n]) => `<button data-f="${k}" class="${histFilter === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  const list = recent.filter(r => histFilter === 'all' || (histFilter === 'up' ? !r.st : histFilter === 'right' ? r.ok?.pk === true : r.ok?.pk === false));
+  html += list.length ? list.map(histCard).join('') : emptyBox('Nothing here', 'No matches in this filter yet.');
+  box.innerHTML = html;
+  box.querySelectorAll('#hf button').forEach(b => b.addEventListener('click', () => { histFilter = b.dataset.f; renderHistory(); }));
+}
+function histCard(r) {
+  const nm = k => (k === 'h' ? r.hn : k === 'a' ? r.an : 'Draw'), mark = w => `<span class="yn ${w === true ? 'y' : w === false ? 'n' : 'p'}">${w === true ? '✓' : w === false ? '✗' : '–'}</span>`;
+  const done = r.st === 'done', voided = r.st === 'void';
+  const status = done ? 'Final' : voided ? esc(r.why || 'Not played') : 'Locked · starts ' + esc(hm(r.d));
+  const b = [];
+  if (done) {
+    b.push(`<span class="badge ${r.ok.pk ? 'ok' : r.ok.pk === false ? '' : 'n'}">Pick ${esc(nm(r.pk))} ${pct(r.p[r.pk])} ${r.ok.pk ? '✓' : r.ok.pk === false ? '✗' : '–'}</span>`);
+    if (r.bf) b.push(`<span class="badge n">Bookie fav ${r.ok.bk ? '✓' : '✗'}</span>`);
+    const g = r.top.filter(p => p.w != null); if (g.length) b.push(`<span class="badge ${g.filter(p => p.w).length / g.length >= 0.6 ? 'ok' : 'w'}">Confident ${g.filter(p => p.w).length}/${g.length}</span>`);
+    const v = r.val.filter(p => p.w != null); if (v.length) { const u = v.reduce((s, p) => s + (p.w ? p.o - 1 : -1), 0); b.push(`<span class="badge ${u >= 0 ? 'ok' : ''}">Value ${u >= 0 ? '+' : ''}${u.toFixed(2)}u</span>`); }
+  } else if (!voided) b.push(`<span class="badge n">Pick ${esc(nm(r.pk))} ${pct(r.p[r.pk])}</span>`, ...(r.val.length ? [`<span class="badge w">${r.val.length} value pick${r.val.length > 1 ? 's' : ''}</span>`] : []));
+  const picks = r.top.map(p => `<li><span>${esc(p.l)} <span class="muted">· ${esc(p.g)}</span></span><span style="white-space:nowrap">${pct(p.p)} ${mark(p.w)}</span></li>`).join('');
+  const vals = r.val.map(p => `<li><span>${esc(p.l)} <span class="muted">· ${esc(p.g)} at ${p.o.toFixed(2)}</span></span><span style="white-space:nowrap">${pct(p.p)} ${mark(p.w)}</span></li>`).join('');
+  return `<details class="card hm"><summary><div class="row1"><span>${esc(compName(r.c))} · ${esc(dayTime(r.d))}</span><span>${status}</span></div>
+    <div class="row2"><div class="tn"><span>${esc(r.hn)}</span></div><div class="sc">${done ? r.sc[0] : ''}</div><div class="tn"><span>${esc(r.an)}</span></div><div class="sc">${done ? r.sc[1] : ''}</div></div>
+    <div class="row3">${b.join('')}</div></summary>
+    <div class="body">${done && r.rv?.length ? `<div class="side" style="margin-top:12px"><span>Review</span></div><ul class="rv">${r.rv.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${picks ? `<div class="side" style="margin-top:12px"><span>Confident picks</span></div><ul class="plist">${picks}</ul>` : ''}
+      ${vals ? `<div class="side" style="margin-top:12px"><span>Value picks (model above the price)</span></div><ul class="plist">${vals}</ul>` : ''}
+      <p class="note" style="margin:10px 0 0">Locked before kick-off: model ${esc(r.hn)} ${pct(r.p.h)}${r.p.d != null ? `, draw ${pct(r.p.d)}` : ''}, ${esc(r.an)} ${pct(r.p.a)}${r.bk ? `; bookmaker ${pct(r.bk.h)}${r.bk.d != null ? ` / ${pct(r.bk.d)}` : ''} / ${pct(r.bk.a)}` : ''}. Expected score ${r.e[0].toFixed(1)}–${r.e[1].toFixed(1)}.</p></div></details>`;
+}
+
+init().catch(e => { $('#out').innerHTML = `<div class="card err">${esc(e.message)}</div>`; showView('match', false); });
