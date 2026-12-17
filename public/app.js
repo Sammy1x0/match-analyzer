@@ -632,7 +632,7 @@ function histCard(r) {
 
 // For the assistant (ai.js): the data and helpers it reads through its tools.
 window.App = {
-  esc, getJSON, compName, sportOf, showView,
+  esc, getJSON, compName, sportOf, showView, toast,
   get index() { return index; }, get FX() { return FX; }, get NEWS() { return NEWS; }, get NEWSBY() { return NEWSBY; },
   CUR: () => CUR, loadData: key => leagueData(key),
   fetchLive: async (L, id) => Model.parseLive(await getJSON(`${FEED}${L.sport}/${L.key}/summary?event=${id}`), L),

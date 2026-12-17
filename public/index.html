@@ -30,10 +30,11 @@
   /* App bar and tabs */
   .top { position: sticky; top: 0; z-index: 20; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: rgba(7, 11, 20, .78); backdrop-filter: saturate(160%) blur(16px); -webkit-backdrop-filter: saturate(160%) blur(16px); border-bottom: 1px solid var(--line); }
   .top .in { max-width: 1080px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -.01em; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -.01em; min-width: 0; flex: 0 1 auto; }
+  .brand span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .brand img { width: 30px; height: 30px; border-radius: 9px; }
   .brand b { background: var(--accent); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  #updated { margin-left: auto; font-size: 11.5px; color: var(--dim); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  #updated { margin-left: auto; font-size: 11.5px; color: var(--dim); display: flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; }
   #updated::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px rgba(52, 211, 153, .18); }
   #updated.stale { color: var(--warn); } #updated.stale::before { background: var(--warn); box-shadow: 0 0 0 3px rgba(251, 191, 36, .18); }
   .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; justify-content: center; gap: 4px; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px); background: rgba(10, 15, 27, .86); backdrop-filter: saturate(160%) blur(18px); -webkit-backdrop-filter: saturate(160%) blur(18px); border-top: 1px solid var(--line); }
@@ -42,7 +43,7 @@
   .tabs button.on { color: var(--text); } .tabs button.on svg { color: var(--home); }
   .wrap { max-width: 1080px; margin: 0 auto; padding: 16px 14px calc(env(safe-area-inset-bottom) + 96px); }
   .view { display: none; } .view.on { display: block; animation: fade .18s ease-out; }
-  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } } /* no movement: it would shift the fixed question box */
   .title { font-size: 28px; font-weight: 800; letter-spacing: -.03em; margin: 6px 2px 2px; }
   .lede { color: var(--dim); margin: 0 2px 16px; font-size: 14px; }
 
@@ -159,6 +160,7 @@
   .tag { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .05em; padding: 1px 6px; border-radius: 5px; background: var(--warn); color: #2a1e00; margin-left: 6px; white-space: nowrap; }
   .tag.pick { background: var(--home); color: #04130d; }
   .track { margin-top: 12px; padding: 12px 14px; border: 1px solid rgba(251, 191, 36, .35); background: rgba(251, 191, 36, .05); border-radius: 12px; font-size: 13.5px; }
+  .cmp { table-layout: fixed; } .cmp th, .cmp td { overflow-wrap: anywhere; }
   .cmp td:nth-child(2) { text-align: center; color: var(--dim); font-size: 13px; } .cmp td:first-child { text-align: left; } .cmp td { width: 33%; }
   .cmp .win { color: var(--home); font-weight: 800; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -169,18 +171,19 @@
   .valuebox { margin-top: 12px; padding: 12px 14px; background: var(--card2); border-radius: 12px; font-size: 14px; }
 
   /* Team news */
-  .inj { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .inj { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .inj > span:first-child { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; }
   .inj:last-child { border-bottom: 0; }
   .inj .st { font-size: 12px; font-weight: 700; white-space: nowrap; } .st.out { color: var(--bad); } .st.q { color: var(--warn); } .st.ok { color: var(--good); }
-  .inj .sh { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 72px; text-align: right; }
+  .inj .sh { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
   .heads { margin: 0; padding: 0; list-style: none; }
   .heads li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; } .heads li:last-child { border-bottom: 0; }
   .heads a { color: var(--text); text-decoration: none; font-weight: 600; } .heads a:hover { text-decoration: underline; }
   .heads small { display: block; color: var(--dim); font-size: 11.5px; }
   .side { font-size: 12px; font-weight: 800; color: var(--dim); text-transform: uppercase; letter-spacing: .07em; margin: 12px 0 2px; display: flex; justify-content: space-between; }
   .nwm { cursor: pointer; }
-  .nwm .top2 { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-  .nwm .tt { font-weight: 800; font-size: 15.5px; } .nwm .when { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  .nwm .top2 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; }
+  .nwm .tt { font-weight: 800; font-size: 15.5px; min-width: 0; overflow-wrap: anywhere; } .nwm .when { color: var(--dim); font-size: 12px; }
 
   /* History */
   .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
@@ -230,11 +233,31 @@
   .typing { display: flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12.5px; margin-bottom: 4px; }
   .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--home); animation: blink 1.2s infinite; } .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
   .typing span { margin-left: 6px; } @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
-  #sugs { flex-wrap: wrap; } #sugs button { white-space: normal; text-align: left; border-radius: 12px; color: var(--text); }
+  #sugs { flex-wrap: wrap; overflow: visible; } #sugs button { flex: 1 1 auto; max-width: 100%; white-space: normal; text-align: left; border-radius: 12px; color: var(--text); }
   .askbar { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 66px); z-index: 25; display: flex; gap: 8px; align-items: flex-end; max-width: 1080px; margin: 0 auto; padding: 10px 12px; background: rgba(7, 11, 20, .9); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--line); }
   .askbar textarea { flex: 1; resize: none; overflow-y: hidden; background: var(--card2); color: var(--text); border: 1px solid var(--line2); border-radius: 14px; padding: 9px 12px; font: inherit; font-size: 16px; max-height: 140px; }
   .askbar .go { padding: 9px 16px; border-radius: 12px; } .askbar .go.stop { background: var(--bad); color: #2b0606; }
   #mic.on { background: var(--bad); border-color: var(--bad); animation: pulse 1s infinite; } @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(248, 113, 113, .25); } }
+
+  /* The assistant's face */
+  .askhead { gap: 10px; } .askhead .title { margin-right: auto; }
+  .aistat { font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+  .aistat.on { color: var(--good); background: rgba(52, 211, 153, .12); } .aistat.off { color: var(--warn); background: rgba(251, 191, 36, .12); }
+  .ai-hero { text-align: center; padding: 28px 18px 22px; overflow: hidden; position: relative; }
+  .ai-hero::before { content: ""; position: absolute; left: 50%; top: -60px; width: 320px; height: 220px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(34, 211, 238, .16), transparent); pointer-events: none; }
+  .orb { position: relative; display: block; width: 88px; height: 88px; border-radius: 50%; margin: 0 auto 16px; background: conic-gradient(from 0deg, #34d399, #22d3ee, #60a5fa, #a78bfa, #34d399); animation: orbspin 7s linear infinite; box-shadow: 0 0 40px rgba(34, 211, 238, .35), 0 0 90px rgba(52, 211, 153, .18); }
+  .orb::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #1d2a47, #070b14 72%); }
+  .orb svg { position: absolute; inset: 0; margin: auto; width: 38px; height: 38px; z-index: 1; color: #eafff6; animation: orbspin 7s linear infinite reverse; filter: drop-shadow(0 0 6px rgba(52, 211, 153, .6)); }
+  @keyframes orbspin { to { transform: rotate(360deg); } }
+  .orb.sm { display: inline-block; width: 22px; height: 22px; margin: 0; flex: 0 0 auto; box-shadow: 0 0 10px rgba(34, 211, 238, .35); } .orb.sm::after { inset: 3px; } .orb.sm svg { width: 12px; height: 12px; }
+  .orb.live { animation-duration: 1.4s; } .orb.live svg { animation-duration: 1.4s; }
+  .ai-name { font-size: 23px; font-weight: 800; letter-spacing: -.02em; position: relative; }
+  .ai-tag { color: var(--dim); font-size: 14px; margin: 4px 0 16px; position: relative; }
+  .caps { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; position: relative; }
+  .caps span { font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 999px; background: var(--card2); border: 1px solid var(--line); color: #c5cde0; }
+  .connect { margin-top: 18px; padding: 13px 14px; border: 1px dashed rgba(251, 191, 36, .45); border-radius: 12px; background: rgba(251, 191, 36, .06); font-size: 13.5px; color: var(--text); position: relative; }
+  .msg.ai .who { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: var(--dim); margin-bottom: 8px; letter-spacing: .02em; }
+  @media (prefers-reduced-motion: reduce) { .orb, .orb svg { animation: none; } }
 
   /* Settings */
   dialog#settings { width: min(460px, calc(100% - 24px)); max-height: calc(100% - 40px); background: var(--card); color: var(--text); border: 1px solid var(--line2); border-radius: 20px; padding: 0; box-shadow: 0 30px 80px rgba(0, 0, 0, .6); }
@@ -245,6 +268,17 @@
   .srow { display: flex; justify-content: space-between; margin-top: 14px; }
 
   @media (max-width: 400px) { .hide-xs { display: none; } .brand { font-size: 16px; } }
+  /* Narrow phones: everything in the header and tab bar stays on screen */
+  @media (max-width: 360px) {
+    .top { padding-left: 10px; padding-right: 10px; } .top .in { gap: 8px; }
+    .brand { font-size: 15px; gap: 7px; } .brand img { width: 26px; height: 26px; border-radius: 8px; }
+    .ib { width: 34px; height: 34px; border-radius: 10px; }
+    .tabs { padding-left: 4px; padding-right: 4px; gap: 0; } .tabs button { font-size: 10.5px; }
+    .title { font-size: 23px; } .aistat { font-size: 10.5px; padding: 3px 8px; }
+    .fxr { grid-template-columns: 44px 1fr auto; gap: 4px 9px; padding: 10px 11px; } .fxr .tm { font-size: 14px; gap: 7px; }
+    .mbar button { padding: 6px 10px; }
+  }
+  @media (max-width: 320px) { #updated { font-size: 0; gap: 0; } .brand img { display: none; } }
   @media (max-width: 760px) {
     .wrap { padding: 12px 10px calc(env(safe-area-inset-bottom) + 92px); } .card { padding: 15px 13px; }
     .mbar { margin: -12px -10px 12px; padding: 8px 10px; }
@@ -255,6 +289,7 @@
     .team img { width: 48px; height: 48px; } .team .nm { font-size: 14.5px; } .team .rc { font-size: 11px; } .xscore .n { font-size: 24px; }
     .hide-s { display: none; } th, td { padding: 7px 5px; font-size: 13.5px; } .fam { float: none; display: block; }
     td input.odds { width: 58px; } .show-s { display: inline; }
+    input[type=text], input[type=number], input[type=password], select, textarea { font-size: 16px !important; } /* stops iPhone zooming in on tap */
     td .tag.pick { display: table; margin: 3px 0 0; }
     table.mk th, table.mk td { padding: 7px 4px; } table.props input[data-line] { width: 52px !important; }
     .title { font-size: 25px; }
@@ -301,11 +336,11 @@
   </section>
 
   <section class="view" id="v-ask">
-    <div class="askhead"><div class="title">Ask</div><button class="lnk" id="newchat">New chat</button></div>
+    <div class="askhead"><div class="title">Ask</div><span id="aistat" class="aistat"></span><button class="lnk" id="newchat">New chat</button></div>
     <p class="lede">Your analyst: it reads the site's numbers, live prices, injuries, line-ups and the pick history, and searches the web for late news.</p>
     <div id="chat"></div>
     <div class="chiprow" id="sugs"></div>
-    <form id="askform" class="askbar"><button type="button" class="ib" id="mic" aria-label="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><textarea id="askin" rows="1" placeholder="Ask about any match…" aria-label="Your question"></textarea><button class="go" id="send">Send</button></form>
+    <form id="askform" class="askbar"><button type="button" class="ib" id="mic" aria-label="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><textarea id="askin" rows="1" placeholder="Ask anything…" aria-label="Your question"></textarea><button class="go" id="send">Send</button></form>
   </section>
 
   <section class="view" id="v-history">
@@ -317,17 +352,30 @@
 
 <dialog id="settings"><form method="dialog" class="sform">
   <div class="shead"><b>Settings</b><button class="ib" id="s-close" aria-label="Close">✕</button></div>
-  <h2>AI assistant</h2>
-  <label for="s-key">Your Claude API key</label>
+  <p class="note" style="margin-top:-4px">Your keys are kept only on this phone, in this browser, and each one is sent only to its own service. Anyone using this browser can use them, so set a monthly spend limit with each service.</p>
+  <h2>Brain (the AI that answers)</h2>
+  <label for="s-key">Claude API key</label>
   <div class="krow"><input id="s-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"><button class="ib" id="s-show" aria-label="Show or hide the key">👁</button></div>
-  <p class="note">Get one at <a href="https://platform.claude.com" target="_blank" rel="noopener">platform.claude.com</a> (API keys). The key is kept only on this phone, in this browser, and is sent only to Anthropic. Anyone using this browser can use it, so set a monthly spend limit on your account there.</p>
+  <p class="note">Get one at <a href="https://platform.claude.com" target="_blank" rel="noopener">platform.claude.com</a> (add credits under Billing, then API keys). Claude is the brain built in; another one can be added in a later update.</p>
   <label for="s-model">Model</label><select id="s-model"></select>
   <label for="s-effort" style="margin-top:12px">How hard it thinks</label>
   <select id="s-effort"><option value="low">Quick</option><option value="medium">Balanced</option><option value="high">Deep (slower, costs more)</option></select>
   <label class="check"><input type="checkbox" id="s-web"> Search the web for late team news</label>
-  <label class="check"><input type="checkbox" id="s-speak"> Read answers out loud</label>
-  <div class="srow"><button class="lnk" id="s-test-btn">Test key</button><button class="lnk" id="s-remove" style="color:var(--bad)">Remove key</button></div>
+  <div class="srow"><button class="lnk" id="s-test-btn">Test Claude key</button><button class="lnk" id="s-remove" style="color:var(--bad)">Remove</button></div>
   <p class="note" id="s-test" aria-live="polite"></p>
+  <h2 style="margin-top:18px">Voice</h2>
+  <label for="s-voice">Voice that reads answers</label>
+  <select id="s-voice"><option value="phone">This phone's own voice (free)</option><option value="google">Google Cloud voice (more natural, needs a key)</option></select>
+  <div id="s-gbox">
+    <label for="s-gkey" style="margin-top:12px">Google Cloud API key</label>
+    <div class="krow"><input id="s-gkey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…"><button class="ib" id="s-gshow" aria-label="Show or hide the Google key">👁</button></div>
+    <p class="note">At <a href="https://console.cloud.google.com" target="_blank" rel="noopener">console.cloud.google.com</a>: make a project, turn on the Cloud Text-to-Speech API (it needs billing set up), then APIs &amp; Services, Credentials, Create API key. Limit the key to the Text-to-Speech API.</p>
+    <div class="srow"><button class="lnk" id="s-gload">Load voices</button><button class="lnk" id="s-gplay">Play a sample</button><button class="lnk" id="s-gremove" style="color:var(--bad)">Remove</button></div>
+    <label for="s-gvoice" style="margin-top:10px">Google voice</label><select id="s-gvoice"></select>
+    <p class="note" id="s-gtest" aria-live="polite"></p>
+  </div>
+  <label class="check"><input type="checkbox" id="s-speak"> Read every answer out loud</label>
+  <p class="note">Talking to it uses the mic button in Ask (or your keyboard's mic).</p>
   <button class="go" id="s-save" style="width:100%;margin-top:8px">Save</button>
 </form></dialog>
 <div id="toast" role="status"></div>

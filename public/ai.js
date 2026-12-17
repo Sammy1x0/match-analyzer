@@ -1,8 +1,9 @@
 // Ask: a Claude assistant inside the site. It answers from the site's own data (fixtures, the model's
 // analysis of any match with live prices, injuries and line-ups, today's team news, the pick history,
 // the backtest) through tools that run here in the browser, and can search the web for late news.
-// The Claude API key is the user's own, typed into Settings. It is kept only in this browser
-// (localStorage) and sent only to Anthropic's API; it is never in the site's files.
+// The keys are the user's own, typed into Settings: Claude (the brain) and optionally Google Cloud
+// (a natural voice). They are kept only in this browser (localStorage), each sent only to its own
+// service, and never in the site's files.
 import Anthropic from 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.15.0/+esm';
 
 const App = window.App;
@@ -14,7 +15,7 @@ const MODELS = [
   { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', note: 'Faster, about half the price', price: [2, 10, 0.1, 2.5], fallbacks: true },
   { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Cheapest, shorter answers', price: [0.1, 0.5, 0.01, 0.125], fallbacks: false },
 ];
-const DEFAULTS = { key: '', model: 'claude-opus-5-5', effort: 'medium', web: true, speak: false };
+const DEFAULTS = { key: '', model: 'claude-opus-5-5', effort: 'medium', web: true, speak: false, voice: 'phone', gkey: '', gvoice: '', glang: '' };
 const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const writeJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 let conf = { ...DEFAULTS, ...(readJSON(SETTINGS_KEY) || {}) };
@@ -304,26 +305,48 @@ function save() {
   }
 }
 
+// The assistant's face: an animated orb, its name, what it can do, and whether a key is set.
+const ORB = (cls = '') => `<span class="orb ${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></span>`;
+const modelName = () => (MODELS.find(x => x.id === conf.model) || MODELS[0]).name.replace('Claude ', '');
+function welcome() {
+  return `<div class="card ai-hero">${ORB()}<div class="ai-name">Analyzer AI</div>
+    <div class="ai-tag">Your match analyst. Ask in plain words${App.SpeechRec ? ', or tap the mic and talk' : ''}.</div>
+    <div class="caps"><span>Model and odds</span><span>Injuries and line-ups</span><span>Form and rest</span>${conf.web ? '<span>Late news from the web</span>' : ''}<span>Pick history</span><span>Reads answers aloud</span></div>
+    ${conf.key ? '' : '<div class="connect"><b>Not connected yet.</b> Add your Claude API key and it can answer. Until then you can look around and try the buttons below.<br><button class="go" data-settings style="margin-top:10px">Add key in Settings</button></div>'}</div>`;
+}
+function renderStatus() {
+  const s = $('#aistat'); if (!s) return;
+  s.className = 'aistat ' + (conf.key ? 'on' : 'off');
+  s.innerHTML = conf.key ? `Connected<span class="hide-xs"> · ${esc(modelName())}</span>` : 'Not connected';
+}
+// Shown when something is sent before a key is set: kept on screen only, never sent anywhere.
+let local = [];
+
 function renderChat() {
   const box = $('#chat');
-  if (!conf.key) {
-    box.innerHTML = `<div class="card empty"><b>Add your Claude API key to start</b>The assistant runs on your own Anthropic account. Open Settings (the gear at the top), paste your key, and you can ask about any match in plain words.<br><br><button class="go" id="opensettings">Open Settings</button></div>`;
-    $('#opensettings').addEventListener('click', openSettings); $('#sugs').innerHTML = ''; return;
-  }
-  box.innerHTML = chat.shown.length ? chat.shown.map(bubble).join('') : `<div class="card empty"><b>Ask anything about the matches</b>It reads the site's analysis, live prices, injuries, line-ups and the pick history${conf.web ? ', and searches the web for late news' : ''}. ${App.SpeechRec ? 'Tap the mic to talk.' : ''}</div>`;
+  renderStatus();
+  const all = [...chat.shown, ...local];
+  box.innerHTML = all.length ? all.map(bubble).join('') : welcome();
+  if (!conf.key && all.length) box.insertAdjacentHTML('afterbegin', '<div class="connect" style="margin:0 0 12px"><b>Not connected yet.</b> <button class="lnk" data-settings>Add your key in Settings</button> to get answers.</div>');
+  box.querySelectorAll('[data-settings]').forEach(b => b.addEventListener('click', openSettings));
   if (chat.trimmed) box.insertAdjacentHTML('afterbegin', '<p class="note">Older messages were too big to keep on this device, so the assistant starts this chat fresh.</p>');
-  $('#sugs').innerHTML = chat.shown.length ? '' : SUGGESTIONS.map(s => `<button>${esc(s)}</button>`).join('');
+  $('#sugs').innerHTML = all.length ? '' : SUGGESTIONS.map(s => `<button>${esc(s)}</button>`).join('');
   $('#sugs').querySelectorAll('button').forEach(b => b.addEventListener('click', () => send(b.textContent)));
-  box.querySelectorAll('[data-say]').forEach(b => b.addEventListener('click', () => say(chat.shown[+b.dataset.say]?.text || '', true)));
+  box.querySelectorAll('[data-say]').forEach(b => b.addEventListener('click', () => { unlockAudio(); say(chat.shown[+b.dataset.say]?.text || ''); }));
 }
 const bubble = (m, i) => m.role === 'user' ? `<div class="msg me">${esc(m.text)}</div>`
-  : `<div class="msg ai">${md(m.text || '')}${m.note ? `<p class="note">${esc(m.note)}</p>` : ''}<div class="mfoot">${m.cost != null ? `<span>About $${m.cost < 0.01 ? m.cost.toFixed(3) : m.cost.toFixed(2)}${m.searches ? ` · ${m.searches} web search${m.searches > 1 ? 'es' : ''}` : ''}</span>` : ''}${'speechSynthesis' in window && m.text ? `<button class="lnk" data-say="${i}">Read aloud</button>` : ''}</div></div>`;
+  : `<div class="msg ai"><div class="who">${ORB('sm')}Analyzer AI</div>${md(m.text || '')}${m.note ? `<p class="note">${esc(m.note)}</p>` : ''}<div class="mfoot">${m.cost != null ? `<span>About $${m.cost < 0.01 ? m.cost.toFixed(3) : m.cost.toFixed(2)}${m.searches ? ` · ${m.searches} web search${m.searches > 1 ? 'es' : ''}` : ''}</span>` : ''}${canSpeak() && m.text && !m.local ? `<button class="lnk" data-say="${i}">Read aloud</button>` : ''}</div></div>`;
 
 async function send(text) {
   text = String(text || '').trim();
   if (!text || busy) return;
-  if (!conf.key) { openSettings(); return; }
-  if (conf.speak && 'speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance('')); // unlocks speech on phones (needs a tap)
+  if (!conf.key) {
+    $('#askin').value = ''; autosize();
+    local.push({ role: 'user', text }, { role: 'assistant', local: true, text: 'I am ready, but I cannot answer yet: there is no Claude API key on this phone. Tap the gear at the top, paste your key and press Save, then ask me again.' });
+    renderChat(); stick(); return;
+  }
+  local = [];
+  stopSpeaking(); if (conf.speak) unlockAudio(); // phones only play sound that a tap started
   const input = $('#askin'); input.value = ''; autosize();
   const now = new Date();
   chat.history.push({ role: 'user', content: `[${now.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}, time zone ${tz}]\n${text}` });
@@ -331,7 +354,7 @@ async function send(text) {
   const me = { role: 'assistant', text: '' }; chat.shown.push(me);
   renderChat(); save();
   const box = $('#chat'), el = box.lastElementChild;
-  el.innerHTML = '<div class="typing"><i></i><i></i><i></i><span>Thinking</span></div><div class="body"></div>';
+  el.innerHTML = `<div class="who">${ORB('sm live')}Analyzer AI</div><div class="typing"><i></i><i></i><i></i><span>Thinking</span></div><div class="body"></div>`;
   const body = el.querySelector('.body'), st = el.querySelector('.typing span');
   let segStart = 0, timer = 0;
   const paint = () => { timer = 0; const follow = nearBottom(); body.innerHTML = md(me.text); if (follow) stick(); };
@@ -373,13 +396,63 @@ const nearBottom = () => window.innerHeight + window.scrollY >= document.body.sc
 function setBusy(on) { $('#send').textContent = on ? 'Stop' : 'Send'; $('#send').classList.toggle('stop', on); }
 
 // ---------- Voice ----------
-function say(text, now) {
-  if (!('speechSynthesis' in window) || !text) return;
+// Two voices: this phone's own (free) or a Google Cloud voice (more natural; needs the user's Google
+// Cloud key with the Text-to-Speech API turned on). If the Google voice fails, the phone's is used.
+const GTTS = 'https://texttospeech.googleapis.com/v1/';
+const player = new Audio();
+let speakJob = 0;
+const canSpeak = () => 'speechSynthesis' in window || (conf.voice === 'google' && conf.gkey && conf.gvoice);
+// A tiny silent sound played on a tap: phones then allow the answer's audio to play later.
+const SILENT = (() => {
+  const n = 800, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  let s = ''; new Uint8Array(b).forEach(x => { s += String.fromCharCode(x); }); return 'data:audio/wav;base64,' + btoa(s);
+})();
+function unlockAudio() {
+  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+  player.src = SILENT; player.play().catch(() => {});
+}
+function stopSpeaking() { speakJob++; player.pause(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+// The answer as plain spoken text: tables read row by row.
+function plain(text) {
   const d = document.createElement('div'); d.innerHTML = md(text);
   d.querySelectorAll('table').forEach(t => { t.outerHTML = [...t.rows].map(r => [...r.cells].map(c => c.textContent).join(', ')).join('. ') + '. '; });
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(d.textContent.replace(/\s+/g, ' ').slice(0, 6000));
-  u.lang = navigator.language || 'en-GB';
+  return d.textContent.replace(/\s+/g, ' ').trim().slice(0, 6000);
+}
+// Google takes up to 5,000 bytes a request: send the answer in pieces, cut at sentence ends.
+function pieces(t, max = 1500) {
+  const out = []; let cur = '';
+  for (const s of t.match(/[^.!?]+[.!?]*\s*/g) || [t]) { if (cur && (cur + s).length > max) { out.push(cur); cur = ''; } cur += s.slice(0, max); }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+async function googleAudio(text, key, voice, lang) {
+  const r = await fetch(GTTS + 'text:synthesize', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key },
+    body: JSON.stringify({ input: { text }, voice: { languageCode: lang, name: voice }, audioConfig: { audioEncoding: 'MP3' } }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.audioContent) throw new Error(j.error?.message || `Google voice error ${r.status}`);
+  return 'data:audio/mp3;base64,' + j.audioContent;
+}
+async function googleSpeak(text, job, key = conf.gkey, voice = conf.gvoice, lang = conf.glang) {
+  for (const p of pieces(text)) {
+    const src = await googleAudio(p, key, voice, lang);
+    if (job !== speakJob) return;
+    player.src = src;
+    await player.play();
+    await new Promise(res => { player.onended = res; player.onpause = res; });
+    if (job !== speakJob) return;
+  }
+}
+async function say(text) {
+  if (!text) return;
+  stopSpeaking(); const job = speakJob, t = plain(text);
+  if (conf.voice === 'google' && conf.gkey && conf.gvoice) {
+    try { await googleSpeak(t, job); return; } catch (e) { if (job !== speakJob) return; App.toast?.('Google voice did not work (' + e.message + '), so the phone voice is reading it.'); }
+  }
+  if (!('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(t); u.lang = navigator.language || 'en-GB';
   speechSynthesis.speak(u);
 }
 function listen() {
@@ -389,7 +462,7 @@ function listen() {
   r.onresult = e => { input.value = [...e.results].map(x => x[0].transcript).join(''); autosize(); };
   r.onerror = () => mic.classList.remove('on');
   r.onend = () => { mic.classList.remove('on'); if (input.value.trim()) send(input.value); };
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopSpeaking();
   mic.classList.add('on'); r.start();
 }
 function autosize() { const t = $('#askin'); t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight) + 'px'; t.style.overflowY = t.scrollHeight > 140 ? 'auto' : 'hidden'; }
@@ -400,11 +473,44 @@ function openSettings() {
   $('#s-key').value = conf.key; $('#s-key').type = 'password';
   $('#s-model').innerHTML = MODELS.map(m => `<option value="${m.id}" ${m.id === conf.model ? 'selected' : ''}>${m.name} · ${m.note}</option>`).join('');
   $('#s-effort').value = conf.effort; $('#s-web').checked = conf.web; $('#s-speak').checked = conf.speak;
-  $('#s-test').textContent = ''; d.showModal();
+  $('#s-voice').value = conf.voice; $('#s-gkey').value = conf.gkey; $('#s-gkey').type = 'password';
+  fillVoices(GVOICES.length ? GVOICES : conf.gvoice ? [{ name: conf.gvoice, languageCodes: [conf.glang], ssmlGender: '' }] : [], conf.gvoice);
+  $('#s-test').textContent = ''; $('#s-gtest').textContent = ''; showVoiceBox(); d.showModal();
 }
 function saveSettings() {
-  conf = { key: $('#s-key').value.trim(), model: $('#s-model').value, effort: $('#s-effort').value, web: $('#s-web').checked, speak: $('#s-speak').checked };
+  const gv = $('#s-gvoice').value, opt = $('#s-gvoice').selectedOptions[0];
+  conf = { key: $('#s-key').value.trim(), model: $('#s-model').value, effort: $('#s-effort').value, web: $('#s-web').checked, speak: $('#s-speak').checked,
+    voice: $('#s-voice').value, gkey: $('#s-gkey').value.trim(), gvoice: gv, glang: gv ? opt?.dataset.lang || gv.split('-').slice(0, 2).join('-') : '' };
   writeJSON(SETTINGS_KEY, conf); client = null; renderChat();
+}
+const showVoiceBox = () => { $('#s-gbox').style.display = $('#s-voice').value === 'google' ? '' : 'none'; };
+// Google's English voices, best first: the newest natural ones, then Neural2 and WaveNet, then the basic ones.
+let GVOICES = [];
+const ACCENT = { 'en-GB': 'British', 'en-US': 'American', 'en-AU': 'Australian', 'en-IN': 'Indian', 'en-NG': 'Nigerian', 'en-ZA': 'South African', 'en-IE': 'Irish', 'en-CA': 'Canadian' };
+const rank = n => (/Chirp3|Chirp-HD/.test(n) ? 0 : /Studio/.test(n) ? 1 : /Neural2/.test(n) ? 2 : /Wavenet/.test(n) ? 3 : /News|Polyglot/.test(n) ? 4 : 5);
+function fillVoices(list, pick) {
+  $('#s-gvoice').innerHTML = list.length ? list.map(v => { const lang = v.languageCodes?.[0] || ''; return `<option value="${esc(v.name)}" data-lang="${esc(lang)}" ${v.name === pick ? 'selected' : ''}>${esc(v.name)}${ACCENT[lang] ? ' · ' + ACCENT[lang] : ''}${v.ssmlGender ? ' · ' + v.ssmlGender.toLowerCase() : ''}</option>`; }).join('') : '<option value="">Paste your Google key, then Load voices</option>';
+}
+async function loadVoices() {
+  const out = $('#s-gtest'), key = $('#s-gkey').value.trim();
+  if (!key) { out.textContent = 'Paste your Google Cloud key first.'; return; }
+  out.textContent = 'Loading voices…';
+  try {
+    const r = await fetch(GTTS + 'voices', { headers: { 'X-Goog-Api-Key': key } }), j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error?.message || `error ${r.status}`);
+    GVOICES = (j.voices || []).filter(v => v.languageCodes?.some(l => l.startsWith('en-'))).sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+    const keep = $('#s-gvoice').value;
+    fillVoices(GVOICES, GVOICES.some(v => v.name === keep) ? keep : GVOICES[0]?.name);
+    out.textContent = GVOICES.length ? `The key works: ${GVOICES.length} English voices. Pick one and play a sample.` : 'The key works, but no English voices came back.';
+  } catch (e) { out.textContent = 'Google said: ' + e.message; }
+}
+async function playSample() {
+  const out = $('#s-gtest'), key = $('#s-gkey').value.trim(), v = $('#s-gvoice').value, lang = $('#s-gvoice').selectedOptions[0]?.dataset.lang;
+  if (!key || !v) { out.textContent = 'Paste your Google key and load the voices first.'; return; }
+  unlockAudio(); stopSpeaking(); const job = speakJob;
+  out.textContent = 'Playing…';
+  try { await googleSpeak('Hi, I am your match analyst. Ask me about any game, and I will tell you who is missing, what the numbers say, and where the value is.', job, key, v, lang || v.split('-').slice(0, 2).join('-')); out.textContent = ''; }
+  catch (e) { out.textContent = 'Google said: ' + e.message; }
 }
 async function testKey() {
   const out = $('#s-test'), key = $('#s-key').value.trim();
@@ -424,11 +530,16 @@ function init() {
   $('#s-close').addEventListener('click', e => { e.preventDefault(); $('#settings').close(); });
   $('#s-test-btn').addEventListener('click', e => { e.preventDefault(); testKey(); });
   $('#s-show').addEventListener('click', e => { e.preventDefault(); const k = $('#s-key'); k.type = k.type === 'password' ? 'text' : 'password'; });
-  $('#s-remove').addEventListener('click', e => { e.preventDefault(); $('#s-key').value = ''; saveSettings(); $('#s-test').textContent = 'Key removed from this device.'; });
+  $('#s-remove').addEventListener('click', e => { e.preventDefault(); $('#s-key').value = ''; saveSettings(); $('#s-test').textContent = 'Claude key removed from this device.'; });
+  $('#s-voice').addEventListener('change', showVoiceBox);
+  $('#s-gshow').addEventListener('click', e => { e.preventDefault(); const k = $('#s-gkey'); k.type = k.type === 'password' ? 'text' : 'password'; });
+  $('#s-gload').addEventListener('click', e => { e.preventDefault(); loadVoices(); });
+  $('#s-gplay').addEventListener('click', e => { e.preventDefault(); playSample(); });
+  $('#s-gremove').addEventListener('click', e => { e.preventDefault(); $('#s-gkey').value = ''; GVOICES = []; fillVoices([], ''); $('#s-voice').value = 'phone'; showVoiceBox(); saveSettings(); $('#s-test').textContent = 'Google key removed; the phone voice is used.'; });
   $('#askform').addEventListener('submit', e => { e.preventDefault(); if (busy) busy.abort(); else send($('#askin').value); });
   $('#askin').addEventListener('input', autosize);
   $('#askin').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !/Mobi|Android/i.test(navigator.userAgent)) { e.preventDefault(); $('#askform').requestSubmit(); } });
-  $('#newchat').addEventListener('click', () => { if (busy) busy.abort(); chat = { history: [], shown: [] }; save(); renderChat(); });
+  $('#newchat').addEventListener('click', () => { if (busy) busy.abort(); stopSpeaking(); chat = { history: [], shown: [] }; local = []; save(); renderChat(); });
   if (App.SpeechRec) $('#mic').addEventListener('click', listen); else $('#mic').style.display = 'none';
   renderChat();
 }
