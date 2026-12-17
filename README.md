@@ -76,7 +76,8 @@ exposed.
   (API keys), then paste it in the site's Settings (gear at the top). The key stays on that
   phone, in that browser, and is sent only to Anthropic; it is never in this repository. Each
   answer shows its rough cost. Set a monthly spend limit on the Anthropic account. To use it on
-  another phone, paste the key there too. Remove it with Settings, then Remove key.
+  another phone, paste the key there too. Remove it with Settings, then Remove. Settings also has
+  a Voice part: the phone's own voice, or a Google Cloud voice with your own Google key.
 - **Pick history** lives on the `pick-history` branch (one file per day in `picks/`). Every update
   locks the picks of matches starting in the next 24 hours and grades finished ones. Don't edit
   those files by hand. If the branch is ever deleted, the site still works, without history.

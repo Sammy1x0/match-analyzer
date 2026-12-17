@@ -51,7 +51,8 @@ Nothing secret is written here: only the names, so you know what exists and wher
 | Prop-Line | a free account (1,000 requests a day) | Tennis match-winner prices from many bookmakers. The key arrived by email at sign-up | prop-line.com |
 | ESPN | no account | Fixtures, results, stats, injuries, line-ups and US and soccer odds. Unofficial public feeds | – |
 | GitHub branch | `pick-history` | The pick history, written by every update (one file per day in `picks/`) | github.com/Sammy1x0/match-analyzer/tree/pick-history |
-| Anthropic (Claude API) | your own account, paid per use | The AI assistant. Your key is pasted into the site's Settings on each phone; it is stored only in that phone's browser and sent only to Anthropic | platform.claude.com: API keys, billing and spend limits |
+| Anthropic (Claude API) | your own account, paid per use | The AI assistant's brain. Your key is pasted into the site's Settings (Brain) on each phone; it is stored only in that phone's browser and sent only to Anthropic | platform.claude.com: API keys, billing and spend limits |
+| Google Cloud (Text-to-Speech) | optional, your own account | A natural voice for reading answers. The key goes in Settings (Voice); stored only in that phone's browser and sent only to Google | console.cloud.google.com: the Text-to-Speech API, Credentials, billing |
 
 Which email address each account was opened with is deliberately not written here; it's in your
 own email inbox (look for the sign-up emails from GitHub, Cloudflare and Prop-Line).
@@ -153,8 +154,12 @@ injury report, only line-ups about an hour before kick-off.
 - A chat with Claude that answers from the site's own data through tools: the fixture list,
   the full analysis of any match with live prices, injuries and line-ups, today's team news, the
   pick history and the backtest. It can also search the web for late news (Settings).
-- **Talk to it:** the mic button (where the phone's browser supports it). **Hear it:** "Read
-  aloud" under each answer, or turn on "Read answers out loud" in Settings.
+- **Talk to it:** the mic button (where the phone's browser supports it; otherwise the keyboard's
+  mic). **Hear it:** "Read aloud" under each answer, or "Read every answer out loud" in Settings.
+  The voice is the phone's own (free) or, with your Google Cloud key, a natural Google voice you
+  pick from the list (Settings, Voice).
+- Before a key is added, the Ask tab still shows the assistant's screen; anything sent gets a
+  note to add the key.
 - Runs on **your own Claude API key** (Settings). The key is kept only in that phone's browser
   and sent only to Anthropic. Model choice: Claude Opus 5.5 (default, most thorough), Sonnet 5.5
   (faster, about half the price) or Haiku 5.5 (cheapest). Each answer shows its rough cost.
