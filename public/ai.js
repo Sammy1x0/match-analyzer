@@ -368,11 +368,22 @@ async function answerCompat(ui, signal, b) {
   const useTools = b.tools !== false && !BRAINS[b.provider]?.noTools;
   const system = SYSTEM + (useTools ? '' : '\n\n' + await snapshot());
   const seen = new Map(); // identical tool calls in one answer run once; repeats are refused
+  const withTimeout = (fn, ms = 60000) => {
+    const ac = new AbortController(); let timedOut = false;
+    const onAbort = () => ac.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    let t = setTimeout(() => { timedOut = true; ac.abort(); }, ms);
+    const bump = () => { clearTimeout(t); t = setTimeout(() => { timedOut = true; ac.abort(); }, ms); };
+    return fn(ac.signal, bump).catch(e => {
+      if (timedOut) { const err = new Error('Timed out'); err.name = 'TimeoutError'; throw err; }
+      throw e;
+    }).finally(() => { clearTimeout(t); signal?.removeEventListener('abort', onAbort); });
+  };
   for (let step = 0; step < 14; step++) {
     ui.newSegment(); ui.status('Thinking');
     const body = { model: b.model, stream: true, messages: [{ role: 'system', content: system }, ...(b.provider === 'gemini' ? geminiSafe(chat.history) : chat.history)] };
+    if (b.provider === 'gemini' && /gemini-(2\.5|3|4)/i.test(b.model || '')) body.reasoning_effort = b.effort || 'low';
     if (useTools) body.tools = OTOOLS;
-    const r = await compatFetch(b, '/chat/completions', body, signal);
     let text = '', finish = null, msgExtra = null; const calls = [];
     const take = j => {
       if (j.error) throw new ServiceError(0, j.error.message || JSON.stringify(j.error), shortName(b));
@@ -389,28 +400,30 @@ async function answerCompat(ui, signal, b) {
       if (d.extra_content) msgExtra = mergeExtra(msgExtra, d.extra_content);
       if (ch.finish_reason) finish = ch.finish_reason;
     };
-    if (/json/.test(r.headers.get('content-type') || '')) take(await r.json()); // a service that ignored stream: true
-    else {
+    await withTimeout(async (reqSig, bump) => {
+      const r = await compatFetch(b, '/chat/completions', body, reqSig);
+      bump();
+      if (/json/.test(r.headers.get('content-type') || '')) { take(await r.json()); return; } // a service that ignored stream: true
       const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
       const line = l => { l = l.trim(); if (!l.startsWith('data:')) return; const d = l.slice(5).trim(); if (!d || d === '[DONE]') return; let j; try { j = JSON.parse(d); } catch { return; } take(j); };
-      for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } }
+      for (;;) { const { value, done } = await reader.read(); if (done) break; bump(); buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } }
       line(buf);
-    }
+    });
     const list = calls.filter(c => c && c.name).map((c, n) => ({ id: c.id || `call${step}x${n}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' }, ...(c.extra ? { extra_content: c.extra } : {}) }));
     chat.history.push({ role: 'assistant', content: text, ...(list.length ? { tool_calls: list } : {}), ...(msgExtra ? { extra_content: msgExtra } : {}) });
     if (!list.length) { if (finish === 'length') ui.note('The answer was cut off. Ask for a shorter answer.'); break; }
-    for (const c of list) {
-      let input = null, content;
+    const results = await Promise.all(list.map(async c => {
+      let input = null;
       try { input = JSON.parse(c.function.arguments); } catch { /* reported below */ }
       const bad = input === null ? 'the tool input was not valid JSON' : checkInput(c.function.name, input);
-      if (bad || !RUN[c.function.name]) content = 'Error: ' + (bad || 'unknown tool');
-      else {
-        const key = c.function.name + JSON.stringify(input);
-        if (seen.has(key)) content = 'Duplicate call: this exact result was already returned above. Use it, or answer with what is known; do not call it again.';
-        else { try { content = JSON.stringify(await RUN[c.function.name](input)); } catch (e) { content = 'Error: ' + (e.message || e); } seen.set(key, 1); }
-      }
-      chat.history.push({ role: 'tool', tool_call_id: c.id, content });
-    }
+      if (bad || !RUN[c.function.name]) return { role: 'tool', tool_call_id: c.id, content: 'Error: ' + (bad || 'unknown tool') };
+      const key = c.function.name + JSON.stringify(input);
+      if (seen.has(key)) return { role: 'tool', tool_call_id: c.id, content: 'Duplicate call: this exact result was already returned above. Use it, or answer with what is known; do not call it again.' };
+      seen.set(key, 1);
+      try { return { role: 'tool', tool_call_id: c.id, content: JSON.stringify(await RUN[c.function.name](input)) }; }
+      catch (e) { return { role: 'tool', tool_call_id: c.id, content: 'Error: ' + (e.message || e) }; }
+    }));
+    chat.history.push(...results);
   }
   return { cost: null, searches: 0 };
 }
@@ -528,6 +541,7 @@ async function send(text) {
   }
 }
 function errorText(e) {
+  if (e?.name === 'TimeoutError') return 'Timed out waiting for a reply. Check your connection, or use Quick thinking / a Flash model in Settings.';
   if (e instanceof Anthropic.APIUserAbortError || e?.name === 'AbortError') return 'Stopped.';
   if (e instanceof NeedKey) return 'Add a brain in Settings first.';
   if (e instanceof ServiceError) {
@@ -678,6 +692,7 @@ function brainForm() {
       <label class="check"><input type="checkbox" data-f="web" ${f.web !== false ? 'checked' : ''}> Search the web for late team news</label>`
     : `${f.models?.length ? `<select data-pick><option value="">Pick from the list (${f.models.length})…</option>${f.models.map(m => opt(m, m, f.model)).join('')}</select>` : ''}
       <div class="krow"><input type="text" data-f="model" value="${esc(f.model || '')}" placeholder="Type a model name, or load the list" autocapitalize="off" spellcheck="false"><button class="ib" data-load aria-label="Load the list of models" title="Load the list of models">⟳</button></div>
+      ${f.provider === 'gemini' ? `<label>How hard it thinks</label><select data-f="effort">${[['low', 'Quick (fastest)'], ['medium', 'Balanced'], ['high', 'Deep (slower)']].map(([v, n]) => opt(v, n, f.effort || 'low')).join('')}</select>` : ''}
       ${P.noTools ? '<p class="note">This service cannot use the site\'s tools, so each question also sends it a summary of today\'s data.</p>' : `<label class="check"><input type="checkbox" data-f="tools" ${f.tools !== false ? 'checked' : ''}> Let it read the site's data (turn off only if the model says it cannot use tools)</label>`}`}
     <p class="note" data-msg aria-live="polite">${esc(f.msg || '')}</p>
     <div class="srow"><button class="lnk" data-test>Test</button><button class="lnk" data-cancel>Cancel</button><button class="go" data-save>${f.editing ? 'Save' : 'Add'}</button></div></div>`;
@@ -775,7 +790,7 @@ function saveBrain() {
   if (f.provider === 'other' && !/^https:\/\//.test(f.base || '')) return msg('The address must start with https://');
   if (!f.model) return msg(f.provider === 'claude' ? 'Pick a model.' : 'Pick or type a model first (tap ⟳ to load the list).');
   const b = { id: f.editing || uid(), provider: f.provider, key: f.key.trim(), model: f.model.trim(),
-    ...(f.provider === 'claude' ? { effort: f.effort || 'medium', web: f.web !== false } : { tools: f.tools !== false }),
+    ...(f.provider === 'claude' ? { effort: f.effort || 'medium', web: f.web !== false } : { tools: f.tools !== false, ...(f.provider === 'gemini' ? { effort: f.effort || 'low' } : {}) }),
     ...(f.provider === 'other' ? { base: f.base.trim(), name: (f.name || '').trim() } : {}) };
   const i = conf.brains.findIndex(x => x.id === b.id);
   if (i >= 0) conf.brains[i] = b; else conf.brains.push(b);
