@@ -337,6 +337,27 @@ async function compatFetch(b, path, body, signal) {
   if (!r.ok) throw new ServiceError(r.status, await errBody(r), shortName(b));
   return r;
 }
+// Deep-merge streamed extra_content chunks (extra_content.google.thought_signature).
+function mergeExtra(a, b) {
+  if (!a) return JSON.parse(JSON.stringify(b));
+  for (const k of Object.keys(b)) a[k] = b[k] && typeof b[k] === 'object' ? mergeExtra(a[k] && typeof a[k] === 'object' ? a[k] : null, b[k]) : b[k];
+  return a;
+}
+// Gemini rejects (HTTP 400) a function call without its signature. Rounds saved before signatures were kept
+// cannot be repaired (a signature is never faked), so those tool rounds are left out of what is sent.
+function geminiSafe(h) {
+  const out = [];
+  for (let i = 0; i < h.length; i++) {
+    const m = h[i];
+    if (m.role === 'assistant' && m.tool_calls?.length && !m.tool_calls[0].extra_content?.google?.thought_signature) {
+      while (h[i + 1]?.role === 'tool') i++;
+      if (m.content) out.push({ role: 'assistant', content: m.content });
+      continue;
+    }
+    out.push(m);
+  }
+  return out;
+}
 // For a brain that cannot use tools: the site's data as of now, added to its instructions.
 async function snapshot() {
   const parts = [`Team news and leans for the next 24 hours: ${JSON.stringify(teamNews({}))}`, `Upcoming fixtures: ${JSON.stringify(listFixtures({}).fixtures)}`];
@@ -346,12 +367,13 @@ async function snapshot() {
 async function answerCompat(ui, signal, b) {
   const useTools = b.tools !== false && !BRAINS[b.provider]?.noTools;
   const system = SYSTEM + (useTools ? '' : '\n\n' + await snapshot());
+  const seen = new Map(); // identical tool calls in one answer run once; repeats are refused
   for (let step = 0; step < 14; step++) {
     ui.newSegment(); ui.status('Thinking');
-    const body = { model: b.model, stream: true, messages: [{ role: 'system', content: system }, ...chat.history] };
+    const body = { model: b.model, stream: true, messages: [{ role: 'system', content: system }, ...(b.provider === 'gemini' ? geminiSafe(chat.history) : chat.history)] };
     if (useTools) body.tools = OTOOLS;
     const r = await compatFetch(b, '/chat/completions', body, signal);
-    let text = '', finish = null; const calls = [];
+    let text = '', finish = null, msgExtra = null; const calls = [];
     const take = j => {
       if (j.error) throw new ServiceError(0, j.error.message || JSON.stringify(j.error), shortName(b));
       const ch = j.choices?.[0]; if (!ch) return;
@@ -360,9 +382,11 @@ async function answerCompat(ui, signal, b) {
       for (const tc of d.tool_calls || []) {
         const k = tc.index ?? calls.length, c = (calls[k] ||= { id: '', name: '', args: '' });
         if (tc.id) c.id = tc.id;
+        if (tc.extra_content) c.extra = mergeExtra(c.extra, tc.extra_content); // Google's thought_signature: sent back untouched
         if (tc.function?.name && !c.name) { c.name = tc.function.name; ui.status(STATUS[c.name] || 'Working'); }
         if (tc.function?.arguments) c.args += typeof tc.function.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function.arguments);
       }
+      if (d.extra_content) msgExtra = mergeExtra(msgExtra, d.extra_content);
       if (ch.finish_reason) finish = ch.finish_reason;
     };
     if (/json/.test(r.headers.get('content-type') || '')) take(await r.json()); // a service that ignored stream: true
@@ -372,15 +396,19 @@ async function answerCompat(ui, signal, b) {
       for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } }
       line(buf);
     }
-    const list = calls.filter(c => c && c.name).map((c, n) => ({ id: c.id || `call${step}x${n}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' } }));
-    chat.history.push(list.length ? { role: 'assistant', content: text, tool_calls: list } : { role: 'assistant', content: text });
+    const list = calls.filter(c => c && c.name).map((c, n) => ({ id: c.id || `call${step}x${n}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' }, ...(c.extra ? { extra_content: c.extra } : {}) }));
+    chat.history.push({ role: 'assistant', content: text, ...(list.length ? { tool_calls: list } : {}), ...(msgExtra ? { extra_content: msgExtra } : {}) });
     if (!list.length) { if (finish === 'length') ui.note('The answer was cut off. Ask for a shorter answer.'); break; }
     for (const c of list) {
       let input = null, content;
       try { input = JSON.parse(c.function.arguments); } catch { /* reported below */ }
       const bad = input === null ? 'the tool input was not valid JSON' : checkInput(c.function.name, input);
       if (bad || !RUN[c.function.name]) content = 'Error: ' + (bad || 'unknown tool');
-      else { try { content = JSON.stringify(await RUN[c.function.name](input)); } catch (e) { content = 'Error: ' + (e.message || e); } }
+      else {
+        const key = c.function.name + JSON.stringify(input);
+        if (seen.has(key)) content = 'Duplicate call: this exact result was already returned above. Use it, or answer with what is known; do not call it again.';
+        else { try { content = JSON.stringify(await RUN[c.function.name](input)); } catch (e) { content = 'Error: ' + (e.message || e); } seen.set(key, 1); }
+      }
       chat.history.push({ role: 'tool', tool_call_id: c.id, content });
     }
   }
@@ -711,7 +739,8 @@ async function loadModels() {
   try {
     const j = await (await compatFetch(f, '/models')).json();
     const list = (j.data || j.models || []).map(m => (typeof m === 'string' ? { id: m } : { ...m, id: m.id || m.name }))
-      .filter(m => m.id && !/embed|tts|whisper|dall-e|image|audio|moderation|realtime|transcri|davinci|babbage|imagen|veo|aqa|lyria|rerank|guard|vision-preview/i.test(m.id));
+      .filter(m => m.id && !/embed|tts|whisper|dall-e|image|audio|moderation|realtime|transcri|davinci|babbage|imagen|veo|aqa|lyria|rerank|guard|vision-preview/i.test(m.id))
+      .filter(m => f.provider !== 'gemini' || (/^(models\/)?gemini-/i.test(m.id) && !/gemma|learnlm|live|native-audio|robotics|computer-use|deep-research|nano/i.test(m.id))); // only Gemini models that can call tools
     list.sort((a, b) => (b.created || 0) - (a.created || 0) || String(a.id).localeCompare(b.id));
     f.models = [...new Set(list.map(m => String(m.id).replace(/^models\//, '')))];
     if (!f.model && f.models.length) f.model = f.models[0];
