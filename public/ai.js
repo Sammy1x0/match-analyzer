@@ -400,15 +400,28 @@ async function answerCompat(ui, signal, b) {
       if (d.extra_content) msgExtra = mergeExtra(msgExtra, d.extra_content);
       if (ch.finish_reason) finish = ch.finish_reason;
     };
-    await withTimeout(async (reqSig, bump) => {
-      const r = await compatFetch(b, '/chat/completions', body, reqSig);
-      bump();
-      if (/json/.test(r.headers.get('content-type') || '')) { take(await r.json()); return; } // a service that ignored stream: true
-      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
-      const line = l => { l = l.trim(); if (!l.startsWith('data:')) return; const d = l.slice(5).trim(); if (!d || d === '[DONE]') return; let j; try { j = JSON.parse(d); } catch { return; } take(j); };
-      for (;;) { const { value, done } = await reader.read(); if (done) break; bump(); buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } }
-      line(buf);
-    });
+    for (let attempt = 0; ; attempt++) {
+      text = ''; finish = null; msgExtra = null; calls.length = 0;
+      try {
+        await withTimeout(async (reqSig, bump) => {
+          const r = await compatFetch(b, '/chat/completions', body, reqSig);
+          bump();
+          if (/json/.test(r.headers.get('content-type') || '')) { take(await r.json()); return; } // a service that ignored stream: true
+          const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+          const line = l => { l = l.trim(); if (!l.startsWith('data:')) return; const d = l.slice(5).trim(); if (!d || d === '[DONE]') return; let j; try { j = JSON.parse(d); } catch { return; } take(j); };
+          for (;;) { const { value, done } = await reader.read(); if (done) break; bump(); buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } }
+          line(buf);
+        });
+        break;
+      } catch (e) {
+        const retryable = !signal?.aborted && ((e instanceof ServiceError && (e.status === 502 || e.status === 503)) || e instanceof TypeError);
+        if (!retryable || attempt >= 2) throw e;
+        ui.discardSegment(); ui.status('Retrying');
+        await new Promise(r => setTimeout(r, 1500));
+        if (signal?.aborted) throw e;
+        ui.status('Thinking');
+      }
+    }
     const list = calls.filter(c => c && c.name).map((c, n) => ({ id: c.id || `call${step}x${n}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' }, ...(c.extra ? { extra_content: c.extra } : {}) }));
     chat.history.push({ role: 'assistant', content: text, ...(list.length ? { tool_calls: list } : {}), ...(msgExtra ? { extra_content: msgExtra } : {}) });
     if (!list.length) { if (finish === 'length') ui.note('The answer was cut off. Ask for a shorter answer.'); break; }
